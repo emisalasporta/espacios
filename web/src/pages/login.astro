@@ -1,0 +1,114 @@
+---
+import "../styles/tokens.css";
+import "../styles/base.css";
+import "../styles/components.css";
+import "../styles/espacios.css";
+---
+
+<!doctype html>
+<html lang="es-AR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Ingresar · Espacios</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script is:inline>
+      try {
+        const t = localStorage.getItem("espacios_tema");
+        if (t) document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
+
+    <style is:global>
+      .barras-login { display: flex; gap: 3px; justify-content: center; margin-bottom: 12px; }
+      .barras-login i { width: 6px; height: 34px; border-radius: 3px; display: block; }
+      .login-card .name { letter-spacing: 0.02em; }
+      .login-card .tag { letter-spacing: 0.16em; }
+    </style>
+  </head>
+  <body>
+    <div class="login-wrap">
+      <form class="login-card" id="formLogin">
+        <span class="barras-login" aria-hidden="true"><i style="background:#3259b1"></i><i style="background:#6297ce"></i><i style="background:#bfc440"></i><i style="background:#e77dbb"></i><i style="background:#669e98"></i></span>
+        <div class="name">Espacios</div>
+        <div class="tag">SECRETARÍA DE DEPORTES Y RECREACIÓN</div>
+
+        <div class="login-error hidden" id="errorLogin"></div>
+
+        <div class="field">
+          <label for="email">Usuario</label>
+          <input
+            type="text"
+            id="email"
+            name="email"
+            autocomplete="username"
+            placeholder="tu correo"
+            required
+          />
+        </div>
+        <div class="field">
+          <label for="password">Contraseña</label>
+          <input
+            type="password"
+            id="password"
+            name="password"
+            autocomplete="current-password"
+            required
+          />
+        </div>
+        <button class="btn btn-primary" type="submit" id="botonIngresar">Ingresar</button>
+
+        <div class="login-note" id="notaLogin">
+          ¿No tenés usuario? Pedíselo a la dirección.<br/>Para pedir un espacio no hace falta: <a href="/pedir/">formulario de pedido</a>.
+        </div>
+      </form>
+    </div>
+
+    <script>
+      import { pb } from "../lib/pocketbase";
+      import { ingresar } from "../lib/auth";
+      import { mensajeDeError } from "../lib/ui";
+
+      const form = document.getElementById("formLogin") as HTMLFormElement;
+      const boton = document.getElementById("botonIngresar") as HTMLButtonElement;
+      const cajaError = document.getElementById("errorLogin") as HTMLElement;
+
+      // A dónde volver después de entrar (lo pone el guard de las páginas internas).
+      // Solo se aceptan direcciones internas: si alguien arma un enlace con
+      // "volver=https://otro-sitio", lo ignoramos y mandamos al inicio. Sin este
+      // control, un enlace preparado podría sacar al usuario del sistema justo
+      // después de que escribió su contraseña.
+      const pedido = new URLSearchParams(location.search).get("volver") ?? "";
+      const volver = pedido.startsWith("/") && !pedido.startsWith("//") ? pedido : "/";
+
+      // Si ya había sesión abierta, no hace falta loguearse de nuevo.
+      if (pb.authStore.isValid) location.href = volver;
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        cajaError.classList.add("hidden");
+        boton.disabled = true;
+        boton.textContent = "Ingresando…";
+        try {
+          const email = (document.getElementById("email") as HTMLInputElement).value.trim();
+          const password = (document.getElementById("password") as HTMLInputElement).value;
+          const usuario = await ingresar(email, password);
+          // Con contraseña provisoria, primero la cambia.
+          location.href = usuario.debe_cambiar_clave ? "/cambiar-clave/" : volver;
+        } catch (err) {
+          // PocketBase devuelve 400 genérico cuando el usuario o la clave están mal.
+          const detalle = mensajeDeError(err);
+          cajaError.textContent = detalle.includes("Failed to authenticate")
+            ? "Usuario o contraseña incorrectos."
+            : (err as { status?: number })?.status === 429
+              ? "Demasiados intentos seguidos. Esperá un minuto y probá de nuevo."
+              : detalle;
+          cajaError.classList.remove("hidden");
+          boton.disabled = false;
+          boton.textContent = "Ingresar";
+        }
+      });
+    </script>
+  </body>
+</html>

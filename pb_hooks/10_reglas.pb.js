@@ -1,0 +1,167 @@
+/// <reference path="../pb_data/types.d.ts" />
+
+/**
+ * Reglas que se cumplen en el servidor, se haga el cambio desde donde se haga.
+ * Corre ANTES que el historial (por eso el número en el nombre del archivo):
+ * así el historial anota lo que de verdad queda guardado.
+ */
+
+/* ───────── Usuarios ───────── */
+
+onRecordCreateRequest((e) => {
+  const cuerpo = e.requestInfo().body || {};
+  // La contraseña la pone otro: la persona elige la suya al entrar.
+  e.record.set("debe_cambiar_clave", true);
+  if (cuerpo.activo === undefined) e.record.set("activo", true);
+  e.record.set("verified", true);
+  e.record.set("email", String(e.record.getString("email")).trim().toLowerCase());
+  e.next();
+}, "usuarios");
+
+onRecordUpdateRequest((e) => {
+  const cuerpo = e.requestInfo().body || {};
+  const r = e.record;
+  const antes = r.original();
+  const quien = e.auth;
+  if (cuerpo.password) {
+    let propia = false;
+    try {
+      propia = !!quien && quien.collection().name === "usuarios" && quien.id === r.id;
+    } catch (_) {
+      propia = false;
+    }
+    r.set("debe_cambiar_clave", !propia);
+  }
+  if (cuerpo.email !== undefined) r.set("email", String(r.getString("email")).trim().toLowerCase());
+
+  // Nunca quedarse sin un administrador activo.
+  const eraAdmin = antes.getString("rol") === "admin" && antes.getBool("activo");
+  const sigueAdmin = r.getString("rol") === "admin" && r.getBool("activo");
+  if (eraAdmin && !sigueAdmin) {
+    const otros = e.app.findRecordsByFilter(
+      "usuarios", "rol = 'admin' && activo = true && id != {:id}", "", 1, 0, { id: r.id });
+    if (!otros.length) throw new BadRequestError("Tiene que quedar al menos un administrador activo.");
+  }
+  e.next();
+}, "usuarios");
+
+onRecordDeleteRequest((e) => {
+  const r = e.record;
+  if (e.auth && e.auth.id === r.id) throw new BadRequestError("No podés borrar tu propio usuario.");
+  if (r.getString("rol") === "admin") {
+    const otros = e.app.findRecordsByFilter(
+      "usuarios", "rol = 'admin' && activo = true && id != {:id}", "", 1, 0, { id: r.id });
+    if (!otros.length) throw new BadRequestError("Tiene que quedar al menos un administrador activo.");
+  }
+  e.next();
+}, "usuarios");
+
+/* ───────── Sedes, espacios, instituciones: no borrar lo que está en uso ───────── */
+
+onRecordDeleteRequest((e) => {
+  const hay = e.app.findRecordsByFilter("esp_espacios", "sede = {:id}", "", 1, 0, { id: e.record.id });
+  if (hay.length) throw new BadRequestError("La sede tiene espacios cargados. Desactivala en vez de borrarla.");
+  e.next();
+}, "esp_sedes");
+
+onRecordDeleteRequest((e) => {
+  const hay = e.app.findRecordsByFilter("esp_pedidos", "espacio = {:id}", "", 1, 0, { id: e.record.id });
+  if (hay.length) throw new BadRequestError("El espacio tiene pedidos cargados. Desactivalo en vez de borrarlo.");
+  e.next();
+}, "esp_espacios");
+
+onRecordCreateRequest((e) => {
+  const P = require(`${__hooks}/lib_pedidos.js`);
+  const clave = P.claveDeNombre(e.record.getString("nombre"));
+  if (!clave) throw new BadRequestError("Falta el nombre de la institución.");
+  const hay = e.app.findRecordsByFilter("esp_instituciones", "clave = {:c}", "", 1, 0, { c: clave });
+  if (hay.length) throw new BadRequestError("Ya existe una institución con ese nombre.");
+  e.record.set("clave", clave);
+  e.next();
+}, "esp_instituciones");
+
+onRecordUpdateRequest((e) => {
+  const P = require(`${__hooks}/lib_pedidos.js`);
+  const clave = P.claveDeNombre(e.record.getString("nombre"));
+  if (!clave) throw new BadRequestError("Falta el nombre de la institución.");
+  const hay = e.app.findRecordsByFilter(
+    "esp_instituciones", "clave = {:c} && id != {:id}", "", 1, 0, { c: clave, id: e.record.id });
+  if (hay.length) throw new BadRequestError("Ya existe otra institución con ese nombre.");
+  e.record.set("clave", clave);
+  e.next();
+  // El nombre guardado en los pedidos acompaña el cambio.
+  if (e.record.original().getString("nombre") !== e.record.getString("nombre")) {
+    try {
+      const peds = e.app.findRecordsByFilter("esp_pedidos", "institucion = {:id}", "", 5000, 0, { id: e.record.id });
+      for (let i = 0; i < peds.length; i++) {
+        peds[i].set("institucion_nombre", e.record.getString("nombre"));
+        e.app.saveNoValidate(peds[i]);
+      }
+    } catch (err) {
+      console.log("[reglas] no se pudo actualizar el nombre en los pedidos — " + err);
+    }
+  }
+}, "esp_instituciones");
+
+onRecordDeleteRequest((e) => {
+  const hay = e.app.findRecordsByFilter("esp_pedidos", "institucion = {:id}", "", 1, 0, { id: e.record.id });
+  if (hay.length) throw new BadRequestError("La institución tiene pedidos cargados: no se puede borrar.");
+  e.next();
+}, "esp_instituciones");
+
+/* ───────── Actividades fijas y bloqueos: horarios coherentes ───────── */
+
+onRecordCreateRequest((e) => {
+  const R = require(`${__hooks}/lib_reglas.js`);
+  R.actividadDelResponsable(e.app, e.auth, e.record);
+  R.actividad(e.record);
+  e.next();
+}, "esp_actividades");
+onRecordUpdateRequest((e) => {
+  const R = require(`${__hooks}/lib_reglas.js`);
+  R.actividadDelResponsable(e.app, e.auth, e.record);
+  R.actividad(e.record);
+  e.next();
+}, "esp_actividades");
+
+onRecordCreateRequest((e) => {
+  require(`${__hooks}/lib_reglas.js`).bloqueo(e.record);
+  if (e.auth) {
+    try {
+      if (e.auth.collection().name === "usuarios") e.record.set("creado_por", e.auth.id);
+    } catch (_) {}
+  }
+  e.next();
+}, "esp_bloqueos");
+onRecordUpdateRequest((e) => {
+  require(`${__hooks}/lib_reglas.js`).bloqueo(e.record);
+  e.record.set("creado_por", e.record.original().getString("creado_por"));
+  e.next();
+}, "esp_bloqueos");
+
+/* ───────── Configuración ───────── */
+
+onRecordUpdateRequest((e) => {
+  require(`${__hooks}/lib_reglas.js`).config(e.record);
+  e.next();
+}, "esp_config");
+
+/* ───────── Pedidos ───────── */
+
+onRecordUpdateRequest((e) => {
+  const P = require(`${__hooks}/lib_pedidos.js`);
+  let info = null;
+  try {
+    info = P.antesDeGuardar(e.app, e.record, e.auth, e.requestInfo().body || {});
+  } catch (err) {
+    P.relanzar(err);
+  }
+  e.next();
+  if (info && info.cambioEstado && info.a === "aprobado") {
+    try {
+      P.crearTareas(e.app, e.record);
+    } catch (err) {
+      console.log("[pedidos] no se pudieron crear las tareas — " + err);
+    }
+  }
+}, "esp_pedidos");

@@ -1,0 +1,188 @@
+/* ============================================================================
+   Espacios · Tokens de diseño
+   ----------------------------------------------------------------------------
+   Todos los colores, sombras y radios del sistema salen de acá. Si algo hay que
+   recolorear, se cambia UNA variable y cambia en todas las pantallas.
+
+   Paleta de la identidad «Catamarca Deportes»: azul noche #222a59, azul
+   #3259b1, celeste #6297ce, lima #bfc440, rosa #e77dbb, verde agua #669e98.
+   Mismo molde de estilos que el Sistema DPRD, para que se puedan unir.
+
+   Modo oscuro: se define tres veces a propósito.
+     1. :root                                   → claro (por defecto)
+     2. @media (prefers-color-scheme: dark)     → sigue al sistema operativo
+     3. :root[data-theme="…"]                   → gana si el usuario elige a mano
+   ========================================================================== */
+
+:root {
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
+    "Helvetica Neue", Arial, sans-serif;
+
+  /* marca */
+  /* Los dos colores medidos sobre el archivo original del logo (logosolo.png).
+     Los usa el isotipo y nada mas: la paleta de la interfaz (--blue/--teal/
+     --accent) viene de la landing y quedo como estaba. Son parecidos pero no
+     identicos; si alguna vez se quiere unificar todo al logo, es aca. */
+  --marca-azul: #3259b1;
+  --marca-teal: #bfc440;
+
+  /* Los colores con los que se DIBUJA el isotipo sobre una superficie de la
+     app. En tema claro son los de marca tal cual. En oscuro el azul se aclara:
+     el #0c54a8 sobre una tarjeta oscura queda azul sobre azul y no se ve.
+     (La barra lateral no usa esto: es navy siempre, con su propia version.) */
+  --isotipo-pelo: var(--marca-azul);
+  --isotipo-arco: var(--marca-teal);
+
+  --navy: #222a59;
+  --blue: #3259b1;
+  --teal: #6297ce;
+  --teal-bright: #bfc440;
+  --lima: #bfc440;
+  --rosa: #e77dbb;
+  --verde-agua: #669e98;
+  --celeste: #6297ce;
+
+  /* superficies y texto (tema claro) */
+  --bg: #eff1f7;
+  --surface: #f7fafc;
+  --card: #ffffff;
+  --card-2: #f4f8fb;
+  --line: #e1e9f1;
+  --line-strong: #cbd8e5;
+  --ink: #182634;
+  --muted: #5e7183;
+  --faint: #8a9bab;
+  --accent: #3259b1;
+  --accent-ink: #27478f;
+  --ring: rgba(50, 89, 177, 0.32);
+
+  /* estados */
+  --good: #1fa97a;
+  --good-bg: rgba(31, 169, 122, 0.12);
+  --warn: #d9902b;
+  --warn-bg: rgba(217, 144, 43, 0.14);
+  --bad: #dc5b5b;
+  --bad-bg: rgba(220, 91, 91, 0.12);
+  --info: #2f6fb0;
+  --info-bg: rgba(47, 111, 176, 0.12);
+
+  /* Sombras casi invisibles: la separación entre paneles la dan el espacio y
+     un borde fino, no una sombra. Es lo que hace que el conjunto se vea
+     ordenado en vez de "apilado". Solo los cuadros flotantes (ventanas,
+     avisos) llevan sombra de verdad. */
+  --shadow-sm: none;
+  --shadow: 0 8px 24px -12px rgba(18, 56, 95, 0.18);
+  --shadow-lg: 0 24px 48px -24px rgba(18, 56, 95, 0.35);
+
+  --r: 12px;
+  --r-sm: 8px;
+  --r-lg: 16px;
+
+  /* Color del botón principal: liso, sin degradé ni brillo. */
+  --primario: #3259b1;
+  --primario-hover: #27478f;
+
+  --sidebar-w: 250px;
+
+  /* ── Altura única de los controles ──────────────────────────────────────
+     Botones, campos de texto, listas desplegables y selectores comparten
+     estas dos alturas. Es lo que hace que una barra de herramientas se vea
+     prolija: si cada control trae la altura que le da su propio relleno,
+     terminan midiendo 32, 36, 42 y 44 px y la fila queda escalonada. */
+  --alto-control: 40px;
+  --alto-control-sm: 34px;
+
+  /* ── Escala tipográfica ─────────────────────────────────────────────────
+     Mismo criterio que la escala de espaciado, y por el mismo motivo: sin una
+     escala, cada pantalla inventa su tamaño. Se llegó a tener 31 tamaños de
+     letra distintos conviviendo, con diferencias de medio píxel entre varios
+     de ellos: imposibles de elegir a propósito, y suficientes para que nada
+     termine de alinearse del todo.
+
+     Siete pasos alcanzan para todo el sistema. Si algo parece necesitar un
+     tamaño intermedio, casi siempre lo que falta es jerarquía (peso o color),
+     no medio píxel más de letra. */
+  --txt-xs: 0.7rem;     /* etiquetas en mayúsculas, notas al pie          */
+  --txt-sm: 0.78rem;    /* texto secundario, ayudas, datos de apoyo       */
+  --txt-base: 0.86rem;  /* cuerpo: tablas, formularios, la mayor parte    */
+  --txt-md: 0.95rem;    /* un dato que tiene que destacar sobre el resto  */
+  --txt-lg: 1.05rem;    /* título de sección                              */
+  --txt-xl: 1.2rem;     /* título de pantalla                             */
+  --txt-2xl: 1.45rem;   /* nombre del paciente en la ficha                */
+
+  /* ── Escala de espaciado ────────────────────────────────────────────────
+     Todos los márgenes y separaciones salen de acá. Sin una escala, cada
+     pantalla inventa su número y el conjunto se ve descuidado. */
+  --esp-1: 6px;
+  --esp-2: 10px;
+  --esp-3: 16px;
+  --esp-4: 22px;
+  --esp-5: 30px;
+
+  /* Separación entre los bloques grandes de una pantalla (barra de arriba,
+     indicadores, tablas). Una sola medida para todas: si dos paneles se
+     tocan, es porque falta este espacio, no porque haga falta otro número. */
+  --esp-pagina: 24px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1020;
+    --surface: #111528;
+    --card: #161b33;
+    --card-2: #12172c;
+    --line: #262c4a;
+    --line-strong: #333a5e;
+    --ink: #e8f0f6;
+    --muted: #93a7b6;
+    --faint: #6c8093;
+    --accent: #6f94e0;
+    --accent-ink: #a9c1f2;
+    --ring: rgba(111, 148, 224, 0.4);
+    --good: #33c08e;
+    --good-bg: rgba(51, 192, 142, 0.15);
+    --warn: #e6a94a;
+    --warn-bg: rgba(230, 169, 74, 0.16);
+    --bad: #eb6e6e;
+    --bad-bg: rgba(235, 110, 110, 0.15);
+    --info: #5b9bd8;
+    --info-bg: rgba(91, 155, 216, 0.16);
+    --isotipo-pelo: #cfe3fa;
+    --isotipo-arco: #bfc440;
+    --shadow-sm: none;
+    --primario: #3d68c4;
+    --primario-hover: #4c78d6;
+    --shadow: 0 14px 34px -14px rgba(0, 0, 0, 0.6);
+    --shadow-lg: 0 30px 60px -24px rgba(0, 0, 0, 0.7);
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0d1020;
+  --surface: #111528;
+  --card: #161b33;
+  --card-2: #12172c;
+  --line: #262c4a;
+  --line-strong: #333a5e;
+  --ink: #e8f0f6;
+  --muted: #93a7b6;
+  --faint: #6c8093;
+  --accent: #6f94e0;
+  --accent-ink: #a9c1f2;
+  --ring: rgba(111, 148, 224, 0.4);
+  --good: #33c08e;
+  --good-bg: rgba(51, 192, 142, 0.15);
+  --warn: #e6a94a;
+  --warn-bg: rgba(230, 169, 74, 0.16);
+  --bad: #eb6e6e;
+  --bad-bg: rgba(235, 110, 110, 0.15);
+  --info: #5b9bd8;
+  --info-bg: rgba(91, 155, 216, 0.16);
+  --isotipo-pelo: #cfe3fa;
+  --isotipo-arco: #bfc440;
+  --shadow-sm: none;
+  --primario: #3d68c4;
+  --primario-hover: #4c78d6;
+  --shadow: 0 14px 34px -14px rgba(0, 0, 0, 0.6);
+  --shadow-lg: 0 30px 60px -24px rgba(0, 0, 0, 0.7);
+}

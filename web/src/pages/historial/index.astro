@@ -1,0 +1,85 @@
+---
+/**
+ * Quién hizo qué y cuándo. Lo anota el servidor solo; nadie lo puede editar.
+ */
+import AppLayout from "../../layouts/AppLayout.astro";
+---
+
+<AppLayout titulo="Historial" subtitulo="Quién hizo qué y cuándo">
+  <div class="toolbar">
+    <label class="field"><select id="seccion"><option value="">Todas las secciones</option></select></label>
+    <label class="field"><select id="quien"><option value="">Todas las personas</option></select></label>
+    <label class="field"><input type="date" id="desde" aria-label="Desde" /></label>
+    <label class="field"><input type="date" id="hasta" aria-label="Hasta" /></label>
+  </div>
+  <div class="card pad"><ul class="hist" id="lista"><li>Cargando…</li></ul></div>
+  <div style="text-align:center;margin-top:12px"><button class="btn btn-ghost hidden" id="mas" type="button">Ver más</button></div>
+</AppLayout>
+
+<script>
+  import { pb, type LineaHistorial } from "../../lib/pocketbase";
+  import { requiereSesion } from "../../lib/auth";
+  import { esc, enlace, mensajeDeError, momentoLocal, rangoDeMomentos } from "../../lib/ui";
+  import { SECCIONES } from "../../lib/catalogos";
+  import { listaUsuarios } from "../../lib/datos";
+
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const lista = $("lista");
+  const seccion = $<HTMLSelectElement>("seccion");
+  const quien = $<HTMLSelectElement>("quien");
+  const desde = $<HTMLInputElement>("desde");
+  const hasta = $<HTMLInputElement>("hasta");
+  const mas = $<HTMLButtonElement>("mas");
+  let pagina = 1;
+  let filas: LineaHistorial[] = [];
+
+  seccion.innerHTML += SECCIONES.map((s) => `<option>${esc(s)}</option>`).join("");
+
+  function linea(h: LineaHistorial): string {
+    const m = momentoLocal(h.created);
+    const cambios =
+      h.cambios && h.accion !== "crear" && h.accion !== "borrar"
+        ? Object.entries(h.cambios)
+            .slice(0, 8)
+            .map(([k, v]) => `${k}: «${v.antes || "vacío"}» → «${v.despues || "vacío"}»`)
+            .join(" · ")
+        : "";
+    const ver = h.pedido ? ` <a href="${enlace("/pedidos/ficha", { id: h.pedido })}">ver pedido</a>` : "";
+    return `<li><div>${esc(h.resumen)}${ver}</div><div class="cuando">${esc(m.dia)} ${esc(m.hora)} · ${esc(h.quien_nombre || "Formulario público")} · ${esc(h.seccion)}</div>${
+      cambios ? `<div class="cambios">${esc(cambios)}</div>` : ""
+    }</li>`;
+  }
+
+  async function cargar(desdeCero: boolean) {
+    if (desdeCero) {
+      pagina = 1;
+      filas = [];
+    }
+    const partes: string[] = [];
+    if (seccion.value) partes.push(pb.filter("seccion = {:s}", { s: seccion.value }));
+    if (quien.value) partes.push(pb.filter("quien = {:q}", { q: quien.value }));
+    if (desde.value || hasta.value) partes.push(rangoDeMomentos(desde.value, hasta.value));
+    try {
+      const r = await pb.collection("esp_historial").getList<LineaHistorial>(pagina, 60, { filter: partes.join(" && "), sort: "-created", requestKey: "hist" });
+      filas = filas.concat(r.items);
+      lista.innerHTML = filas.length ? filas.map(linea).join("") : `<li>No hay movimientos con ese filtro.</li>`;
+      mas.classList.toggle("hidden", pagina >= r.totalPages);
+    } catch (e) {
+      if ((e as { isAbort?: boolean })?.isAbort) return;
+      lista.innerHTML = `<li>No se pudo cargar: ${esc(mensajeDeError(e))}</li>`;
+    }
+  }
+
+  async function iniciar() {
+    const usuarios = await listaUsuarios();
+    quien.innerHTML += usuarios.map((u) => `<option value="${esc(u.id)}">${esc(u.nombre)}</option>`).join("");
+    [seccion, quien, desde, hasta].forEach((c) => c.addEventListener("change", () => cargar(true)));
+    mas.addEventListener("click", () => {
+      pagina++;
+      cargar(false);
+    });
+    await cargar(true);
+  }
+
+  if (requiereSesion()) iniciar().catch((e) => (lista.innerHTML = `<li>${esc(mensajeDeError(e))}</li>`));
+</script>

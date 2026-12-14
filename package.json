@@ -1,0 +1,13 @@
+{
+  "name": "espacios",
+  "private": true,
+  "description": "Plataforma de préstamo de espacios de la Secretaría de Deportes y Recreación",
+  "scripts": {
+    "test": "npm run build --prefix web && node --test \"pruebas/*.test.mjs\"",
+    "test:servidor": "node --test pruebas/servidor.test.mjs pruebas/agenda.test.mjs pruebas/limites.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "jsdom": "^26.1.0"
+  }
+}

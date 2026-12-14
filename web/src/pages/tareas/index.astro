@@ -1,0 +1,96 @@
+---
+/**
+ * Lo que hay que preparar para los eventos aprobados (sillas, sonido,
+ * limpieza…). Se arman solas al aprobar un pedido.
+ */
+import AppLayout from "../../layouts/AppLayout.astro";
+---
+
+<AppLayout titulo="Tareas" subtitulo="Lo que hay que preparar para cada evento">
+  <div class="toolbar">
+    <label class="field"><select id="quien"><option value="mias">Mis tareas</option><option value="todas">De todos</option><option value="sin">Sin asignar</option></select></label>
+    <label class="field"><select id="estado"><option value="abiertas">Por hacer y en proceso</option><option value="hecha">Hechas</option><option value="">Todas</option></select></label>
+  </div>
+  <div class="card"><div class="filas" id="lista"><div class="vacio">Cargando…</div></div></div>
+</AppLayout>
+
+<script>
+  import { pb, type Tarea } from "../../lib/pocketbase";
+  import { requiereSesion, puedeGestionar, usuarioActual, preferencia, guardarPreferencia } from "../../lib/auth";
+  import { aviso, esc, enlace, fecha, hoyInput, mensajeDeError, sumarDias } from "../../lib/ui";
+  import { ESTADOS_TAREA } from "../../lib/catalogos";
+  import { listaEspacios, listaUsuarios, nombreEspacio, nombrePersona } from "../../lib/datos";
+  import { urgenciaDe } from "../../lib/alertas";
+
+  const lista = document.getElementById("lista")!;
+  const quien = document.getElementById("quien") as HTMLSelectElement;
+  const estado = document.getElementById("estado") as HTMLSelectElement;
+
+  async function cargar() {
+    const yo = usuarioActual()!;
+    const partes: string[] = [];
+    if (quien.value === "mias") partes.push(pb.filter("responsable = {:u}", { u: yo.id }));
+    if (quien.value === "sin") partes.push(`responsable = ""`);
+    if (estado.value === "abiertas") partes.push(`estado != "hecha"`);
+    else if (estado.value) partes.push(pb.filter("estado = {:e}", { e: estado.value }));
+    // De eventos que todavía no pasaron (o pasaron hace menos de una semana).
+    const hace7 = sumarDias(hoyInput(), -7);
+    partes.push(pb.filter("pedido.fecha_hasta >= {:d}", { d: hace7 }));
+    try {
+      const [tareas, usuarios, espacios] = await Promise.all([
+        pb.collection("esp_tareas").getFullList<Tarea>({ filter: partes.join(" && "), sort: "vence,created", expand: "pedido", requestKey: "tareas" }),
+        listaUsuarios(),
+        listaEspacios(),
+      ]);
+      const hoy = hoyInput();
+      if (!tareas.length) {
+        lista.innerHTML = `<div class="vacio">${quien.value === "mias" ? "No tenés tareas pendientes." : "No hay tareas con ese filtro."}</div>`;
+        return;
+      }
+      const usuariosGestion = usuarios.filter((u) => u.activo && ["admin", "director", "equipo"].includes(u.rol));
+      lista.innerHTML = tareas
+        .map((t) => {
+          const p = t.expand?.pedido;
+          const urg = t.vence && t.estado !== "hecha" ? urgenciaDe(t.vence, hoy, 2) : "normal";
+          return `<div class="fila"><span class="txt"><b>${esc(t.titulo)}</b>
+            <span>${p ? `<a href="${enlace("/pedidos/ficha", { id: p.id })}">N° ${p.numero} · ${esc(p.titulo)}</a> · ${esc(nombreEspacio(espacios, p.espacio))} · evento ${esc(fecha(p.fecha_desde))}` : ""}${
+              t.vence ? ` · <span class="urg-${urg}">hasta ${esc(fecha(t.vence))}</span>` : ""
+            }</span></span>
+            <span class="lado" style="flex-direction:row;align-items:center;gap:6px">${
+              puedeGestionar()
+                ? `<select class="btn btn-sm" style="height:30px" data-resp="${esc(t.id)}"><option value="">Sin asignar</option>${usuariosGestion
+                    .map((u) => `<option value="${esc(u.id)}" ${u.id === t.responsable ? "selected" : ""}>${esc(u.nombre)}</option>`)
+                    .join("")}</select>
+                   <select class="btn btn-sm" style="height:30px" data-estado="${esc(t.id)}">${Object.entries(ESTADOS_TAREA)
+                     .map(([k, v]) => `<option value="${k}" ${k === t.estado ? "selected" : ""}>${v.nombre}</option>`)
+                     .join("")}</select>`
+                : `<span>${esc(nombrePersona(usuarios, t.responsable))}</span><span class="pill ${ESTADOS_TAREA[t.estado].tono}">${ESTADOS_TAREA[t.estado].nombre}</span>`
+            }</span></div>`;
+        })
+        .join("");
+      const cambiar = async (id: string, datos: Record<string, string>) => {
+        try {
+          await pb.collection("esp_tareas").update(id, datos);
+          aviso("Tarea actualizada");
+          await cargar();
+        } catch (e) {
+          aviso(mensajeDeError(e), "error");
+        }
+      };
+      lista.querySelectorAll<HTMLSelectElement>("[data-estado]").forEach((s) => s.addEventListener("change", () => cambiar(s.dataset.estado!, { estado: s.value })));
+      lista.querySelectorAll<HTMLSelectElement>("[data-resp]").forEach((s) => s.addEventListener("change", () => cambiar(s.dataset.resp!, { responsable: s.value })));
+    } catch (e) {
+      lista.innerHTML = `<div class="vacio">No se pudo cargar: ${esc(mensajeDeError(e))}</div>`;
+    }
+  }
+
+  if (requiereSesion()) {
+    quien.value = preferencia("tareas_quien", "mias");
+    quien.addEventListener("change", () => {
+      guardarPreferencia("tareas_quien", quien.value);
+      cargar();
+    });
+    estado.addEventListener("change", cargar);
+    cargar();
+  }
+</script>

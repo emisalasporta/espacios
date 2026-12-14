@@ -1,0 +1,222 @@
+---
+/**
+ * Inicio: lo que hay que mirar hoy. Cada panel se puede esconder (queda
+ * guardado en este navegador) y se vuelve a mostrar con un toque.
+ */
+import AppLayout from "../layouts/AppLayout.astro";
+---
+
+<AppLayout titulo="Inicio" subtitulo="Lo que hay que mirar hoy">
+  <div class="toolbar" data-solo="gestion">
+    <a class="btn btn-primary" href="/pedidos/nuevo/">Cargar un pedido</a>
+    <a class="btn btn-ghost" href="/calendario/">Ver el calendario</a>
+  </div>
+  <div id="paneles" class="paneles"><div class="vacio">Cargando…</div></div>
+  <div id="ocultos" class="ocultos hidden"></div>
+</AppLayout>
+
+<script>
+  import { pb, type Pedido, type Tarea, type ItemAgenda } from "../lib/pocketbase";
+  import { requiereSesion, usuarioActual, veTodo, esResponsable, preferencia, guardarPreferencia, puedeGestionar } from "../lib/auth";
+  import { esc, enlace, hoyInput, mensajeDeError } from "../lib/ui";
+  import { pillEstado, ESTADOS_TAREA } from "../lib/catalogos";
+  import { listaEspacios, nombreEspacio } from "../lib/datos";
+  import {
+    paraResponder, faltaAvisar, conveniosPorFirmar, contraPorEntregar, proximos, tareasAbiertas, textoPlazo, sumarDias, type Alerta,
+  } from "../lib/alertas";
+  import { diaCorto } from "../lib/mensajes";
+
+  const zona = document.getElementById("paneles")!;
+  const zonaOcultos = document.getElementById("ocultos")!;
+
+  type Panel = { id: string; titulo: string; cuenta: number; alerta?: boolean; html: string; vacio: string };
+
+  function filaAlerta(a: Alerta, hoy: string, espacios: Awaited<ReturnType<typeof listaEspacios>>, detalle?: string): string {
+    const p = a.pedido;
+    return `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}">
+      <span class="n">${p.numero}</span>
+      <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(p.institucion_nombre)} · ${esc(nombreEspacio(espacios, p.espacio, false))} · ${esc(
+        diaCorto(p.fecha_desde),
+      )}</span></span>
+      <span class="lado"><span class="urg-${a.urgencia}">${esc(detalle ?? textoPlazo(a.fecha, hoy))}</span>${pillEstado(p.estado)}</span>
+    </a>`;
+  }
+
+  function dibujar(paneles: Panel[]) {
+    const ocultos = preferencia<string[]>("inicio_ocultos", []);
+    const visibles = paneles.filter((p) => !ocultos.includes(p.id));
+    zona.innerHTML = visibles.length
+      ? visibles
+          .map(
+            (p) => `<section class="panel" data-panel="${p.id}">
+          <div class="panel-cab"><h2>${esc(p.titulo)}</h2><span class="cuenta${p.alerta && p.cuenta ? " alerta" : ""}">${p.cuenta}</span>
+            <button class="ocultar" type="button" data-ocultar="${p.id}" title="Esconder este panel">Esconder</button></div>
+          ${p.cuenta ? `<div class="filas">${p.html}</div>` : `<div class="panel-vacio">${esc(p.vacio)}</div>`}
+        </section>`,
+          )
+          .join("")
+      : `<div class="vacio">Escondiste todos los paneles.</div>`;
+    const lista = paneles.filter((p) => ocultos.includes(p.id));
+    zonaOcultos.classList.toggle("hidden", !lista.length);
+    zonaOcultos.innerHTML = lista.length
+      ? `Escondidos: ${lista.map((p) => `<button class="btn btn-sm btn-ghost" type="button" data-mostrar="${p.id}">${esc(p.titulo)} (${p.cuenta})</button>`).join("")}`
+      : "";
+    document.querySelectorAll<HTMLButtonElement>("[data-ocultar]").forEach((b) =>
+      b.addEventListener("click", () => {
+        guardarPreferencia("inicio_ocultos", [...ocultos, b.dataset.ocultar]);
+        dibujar(paneles);
+      }),
+    );
+    document.querySelectorAll<HTMLButtonElement>("[data-mostrar]").forEach((b) =>
+      b.addEventListener("click", () => {
+        guardarPreferencia("inicio_ocultos", ocultos.filter((x) => x !== b.dataset.mostrar));
+        dibujar(paneles);
+      }),
+    );
+  }
+
+  async function paraEquipo() {
+    const hoy = hoyInput();
+    const yo = usuarioActual()!;
+    const [pedidos, tareas, espacios] = await Promise.all([
+      pb.collection("esp_pedidos").getFullList<Pedido>({
+        filter: pb.filter("fecha_hasta >= {:desde} || estado = 'pendiente' || estado = 'evaluacion'", { desde: sumarDias(hoy, -30) }),
+        sort: "fecha_desde",
+        requestKey: "inicio_pedidos",
+      }),
+      pb.collection("esp_tareas").getFullList<Tarea>({ filter: "estado != 'hecha'", expand: "pedido", sort: "vence", requestKey: "inicio_tareas" }),
+      listaEspacios(),
+    ]);
+
+    const responder = paraResponder(pedidos, hoy);
+    const avisar = faltaAvisar(pedidos, hoy);
+    const convenios = conveniosPorFirmar(pedidos, hoy);
+    const entregas = contraPorEntregar(pedidos, hoy);
+    const semana = proximos(pedidos, hoy, 7);
+    const mias = tareasAbiertas(tareas, yo.id, hoy, true);
+    const atrasadas = (l: Alerta[]) => l.some((a) => a.urgencia === "vencido" || a.urgencia === "hoy");
+
+    const paneles: Panel[] = [
+      {
+        id: "responder",
+        titulo: "Para responder",
+        cuenta: responder.length,
+        alerta: atrasadas(responder),
+        html: responder.map((a) => filaAlerta(a, hoy, espacios)).join(""),
+        vacio: "No hay pedidos esperando respuesta.",
+      },
+      {
+        id: "avisar",
+        titulo: "Falta avisar a la institución",
+        cuenta: avisar.length,
+        alerta: atrasadas(avisar),
+        html: avisar.map((a) => filaAlerta(a, hoy, espacios, a.urgencia === "vencido" ? "sin avisar hace días" : "decidido, sin avisar")).join(""),
+        vacio: "Todas las respuestas están avisadas.",
+      },
+      {
+        id: "convenios",
+        titulo: "Convenios por firmar",
+        cuenta: convenios.length,
+        alerta: atrasadas(convenios),
+        html: convenios.map((a) => filaAlerta(a, hoy, espacios)).join(""),
+        vacio: "No hay convenios pendientes.",
+      },
+      {
+        id: "entregas",
+        titulo: "Contraprestaciones por entregar",
+        cuenta: entregas.length,
+        alerta: atrasadas(entregas),
+        html: entregas.map((a) => filaAlerta(a, hoy, espacios)).join(""),
+        vacio: "No hay entregas pendientes.",
+      },
+      {
+        id: "semana",
+        titulo: "Eventos de esta semana",
+        cuenta: semana.length,
+        html: semana
+          .map(
+            (p) => `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}"><span class="n">${p.numero}</span>
+            <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(nombreEspacio(espacios, p.espacio))}</span></span>
+            <span class="lado"><span>${esc(diaCorto(p.fecha_desde))}</span><span>${esc(p.hora_inicio)}–${esc(p.hora_fin)}</span></span></a>`,
+          )
+          .join(""),
+        vacio: "No hay eventos aprobados en los próximos 7 días.",
+      },
+      {
+        id: "tareas",
+        titulo: "Tareas mías y sin asignar",
+        cuenta: mias.length,
+        alerta: mias.some((t) => t.urgencia === "vencido"),
+        html: mias
+          .map(({ tarea: t, urgencia }) => {
+            const p = t.expand?.pedido;
+            return `<a class="fila" href="${p ? enlace("/pedidos/ficha", { id: p.id }) : "/tareas/"}"><span class="txt"><b>${esc(t.titulo)}</b><span>${
+              p ? esc(p.titulo) : ""
+            }</span></span><span class="lado"><span class="urg-${urgencia}">${t.vence ? esc(textoPlazo(t.vence, hoy)) : ""}</span><span class="pill ${
+              ESTADOS_TAREA[t.estado].tono
+            }">${ESTADOS_TAREA[t.estado].nombre}</span></span></a>`;
+          })
+          .join(""),
+        vacio: "No tenés tareas abiertas.",
+      },
+    ];
+    // Quien solo mira no necesita las tareas.
+    dibujar(puedeGestionar() ? paneles : paneles.filter((p) => p.id !== "tareas"));
+  }
+
+  async function paraResponsable() {
+    const hoy = hoyInput();
+    const yo = usuarioActual()!;
+    const espacios = (await listaEspacios()).filter((e) => e.responsables.includes(yo.id));
+    if (!espacios.length) {
+      zona.innerHTML = `<div class="card pad">Todavía no tenés espacios a cargo. Pedile a la dirección que te asigne el tuyo.</div>`;
+      return;
+    }
+    const agendas = await Promise.all(
+      espacios.map((e) =>
+        pb.send<{ items: ItemAgenda[] }>("/api/espacios/agenda", {
+          query: { desde: hoy, hasta: sumarDias(hoy, 13), espacio: e.id },
+          requestKey: "ag_" + e.id,
+        }),
+      ),
+    );
+    const eventos = agendas.flatMap((a) => a.items).filter((i) => i.tipo === "pedido" || i.tipo === "armado" || i.tipo === "bloqueo");
+    eventos.sort((a, b) => (a.fecha + a.desde < b.fecha + b.desde ? -1 : 1));
+    const paneles: Panel[] = [
+      {
+        id: "r_eventos",
+        titulo: "Eventos en tus espacios (próximas 2 semanas)",
+        cuenta: eventos.length,
+        html: eventos
+          .map(
+            (i) => `<div class="fila"><span class="txt"><b>${esc(i.titulo)}${i.tipo === "armado" ? " (armado)" : ""}${
+              i.tipo === "bloqueo" ? " (bloqueo)" : ""
+            }</b><span>${esc(nombreEspacio(espacios, i.espacio))}${i.detalle ? " · " + esc(i.detalle) : ""}</span></span>
+            <span class="lado"><span>${esc(diaCorto(i.fecha))}</span><span>${esc(i.desde)}–${esc(i.hasta)}</span></span></div>`,
+          )
+          .join(""),
+        vacio: "No hay eventos en tus espacios en las próximas dos semanas.",
+      },
+      {
+        id: "r_espacios",
+        titulo: "Tus espacios",
+        cuenta: espacios.length,
+        html: espacios
+          .map(
+            (e) => `<a class="fila" href="${enlace("/espacios/ficha", { id: e.id })}"><span class="txt"><b>${esc(e.nombre)}</b><span>${esc(
+              e.expand?.sede?.nombre ?? "",
+            )}</span></span><span class="lado">Ver actividades</span></a>`,
+          )
+          .join(""),
+        vacio: "",
+      },
+    ];
+    dibujar(paneles);
+  }
+
+  if (requiereSesion()) {
+    (veTodo() ? paraEquipo() : esResponsable() ? paraResponsable() : Promise.resolve(dibujar([]))).catch((e) => {
+      zona.innerHTML = `<div class="card pad">No se pudo cargar el inicio: ${esc(mensajeDeError(e))}</div>`;
+    });
+  }
+</script>

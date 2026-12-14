@@ -1,0 +1,123 @@
+---
+/**
+ * Fechas en que un espacio no se presta (obras, eventos propios, feria,
+ * mantenimiento). Frenan los pedidos que se pisen con ellas.
+ */
+import AppLayout from "../../layouts/AppLayout.astro";
+---
+
+<AppLayout titulo="Bloqueos" subtitulo="Días en que un espacio no se presta">
+  <div class="toolbar">
+    <label class="field"><select id="periodo"><option value="futuro">Desde hoy en adelante</option><option value="todo">También los pasados</option></select></label>
+    <span class="empuja"></span>
+    <button class="btn btn-primary" type="button" id="nuevo" data-solo="gestion">Bloquear fechas</button>
+  </div>
+  <div class="card"><div class="filas" id="lista"><div class="vacio">Cargando…</div></div></div>
+</AppLayout>
+
+<script>
+  import { pb, type Bloqueo, type Espacio } from "../../lib/pocketbase";
+  import { requiereSesion, puedeGestionar } from "../../lib/auth";
+  import { aviso, esc, fecha, hoyInput, mensajeDeError } from "../../lib/ui";
+  import { casillas } from "../../lib/catalogos";
+  import { listaEspacios, nombreEspacio } from "../../lib/datos";
+  import { abrirModal, campo, valores } from "../../lib/modal";
+
+  const lista = document.getElementById("lista")!;
+  const periodo = document.getElementById("periodo") as HTMLSelectElement;
+  let bloqueos: Bloqueo[] = [];
+  let espacios: Espacio[] = [];
+
+  function modal(b?: Bloqueo) {
+    const activos = espacios.filter((e) => e.activo || b?.espacios.includes(e.id));
+    const porSede = new Map<string, Espacio[]>();
+    for (const e of activos) {
+      const k = e.expand?.sede?.nombre ?? "Sin sede";
+      porSede.set(k, [...(porSede.get(k) ?? []), e]);
+    }
+    abrirModal({
+      titulo: b ? "Editar bloqueo" : "Bloquear fechas",
+      cuerpo: `<div class="form-grid">
+        ${campo("Qué pasa", `<input name="titulo" required minlength="2" maxlength="150" value="${esc(b?.titulo ?? "")}" placeholder="Ej.: Arreglo del piso"/>`, "", true)}
+        ${campo("Desde el día", `<input type="date" name="desde" required value="${esc(b?.desde ?? hoyInput())}"/>`)}
+        ${campo("Hasta el día", `<input type="date" name="hasta" required value="${esc(b?.hasta ?? "")}"/>`)}
+        ${campo("Desde la hora", `<input type="time" name="hora_inicio" value="${esc(b?.hora_inicio ?? "")}"/>`, "Vacío: todo el día.")}
+        ${campo("Hasta la hora", `<input type="time" name="hora_fin" value="${esc(b?.hora_fin ?? "")}"/>`)}
+        ${campo("Motivo o detalle", `<input name="motivo" maxlength="500" value="${esc(b?.motivo ?? "")}"/>`, "", true)}
+      </div>
+      ${[...porSede.entries()]
+        .map(([sede, l]) => `<div class="sub-titulo">${esc(sede)}</div><div class="checklist">${casillas("espacios", Object.fromEntries(l.map((e) => [e.id, e.nombre])), b?.espacios ?? [])}</div>`)
+        .join("")}`,
+      alAbrir: (f) => {
+        const d = f.elements.namedItem("desde") as HTMLInputElement;
+        const h = f.elements.namedItem("hasta") as HTMLInputElement;
+        const sync = () => {
+          h.min = d.value;
+          if (!h.value || h.value < d.value) h.value = d.value;
+        };
+        d.addEventListener("change", sync);
+        sync();
+      },
+      alGuardar: async (f) => {
+        const v = valores(f);
+        if (!(v.espacios as string[]).length) throw new Error("Marcá al menos un espacio.");
+        if (String(v.hasta) < String(v.desde)) throw new Error("La fecha de fin no puede ser antes que la de inicio.");
+        if (!!v.hora_inicio !== !!v.hora_fin) throw new Error("Completá las dos horas, o dejá las dos vacías para todo el día.");
+        if (v.hora_inicio && String(v.hora_fin) <= String(v.hora_inicio)) throw new Error("La hora de fin tiene que ser después de la de inicio.");
+        if (b) await pb.collection("esp_bloqueos").update(b.id, v);
+        else await pb.collection("esp_bloqueos").create(v);
+        aviso("Bloqueo guardado");
+        await cargar();
+      },
+      alBorrar: b
+        ? async () => {
+            await pb.collection("esp_bloqueos").delete(b.id);
+            aviso("Bloqueo eliminado");
+            await cargar();
+          }
+        : undefined,
+      textoBorrar: "Quitar el bloqueo",
+      confirmarBorrar: "¿Quitar este bloqueo? Los espacios vuelven a quedar libres esos días.",
+    });
+  }
+
+  function dibujar() {
+    if (!bloqueos.length) {
+      lista.innerHTML = `<div class="vacio">No hay bloqueos ${periodo.value === "futuro" ? "de hoy en adelante" : "cargados"}.</div>`;
+      return;
+    }
+    const hoy = hoyInput();
+    lista.innerHTML = bloqueos
+      .map((b) => {
+        const dias = b.desde === b.hasta ? fecha(b.desde) : `${fecha(b.desde)} al ${fecha(b.hasta)}`;
+        const horas = b.hora_inicio ? `de ${b.hora_inicio} a ${b.hora_fin}` : "todo el día";
+        const lugares = b.espacios.map((id) => nombreEspacio(espacios, id)).join(", ");
+        const cuerpo = `<span class="txt"><b>${esc(b.titulo)}</b><span>${esc(dias)}, ${esc(horas)} · ${esc(lugares)}${b.motivo ? " · " + esc(b.motivo) : ""}</span></span>
+          <span class="lado">${b.hasta < hoy ? `<span class="pill neutral">Pasado</span>` : b.desde <= hoy ? `<span class="pill bad">Ahora</span>` : `<span class="pill warn">Próximo</span>`}</span>`;
+        return puedeGestionar()
+          ? `<button type="button" class="fila" data-id="${esc(b.id)}" style="width:100%;text-align:left;background:none;border:0;cursor:pointer">${cuerpo}</button>`
+          : `<div class="fila">${cuerpo}</div>`;
+      })
+      .join("");
+    lista.querySelectorAll<HTMLButtonElement>("[data-id]").forEach((x) => x.addEventListener("click", () => modal(bloqueos.find((b) => b.id === x.dataset.id))));
+  }
+
+  async function cargar() {
+    try {
+      const filtro = periodo.value === "futuro" ? pb.filter("hasta >= {:h}", { h: hoyInput() }) : "";
+      [bloqueos, espacios] = await Promise.all([
+        pb.collection("esp_bloqueos").getFullList<Bloqueo>({ filter: filtro, sort: periodo.value === "futuro" ? "desde" : "-desde", requestKey: "bl" }),
+        listaEspacios(),
+      ]);
+      dibujar();
+    } catch (e) {
+      lista.innerHTML = `<div class="vacio">No se pudo cargar: ${esc(mensajeDeError(e))}</div>`;
+    }
+  }
+
+  if (requiereSesion()) {
+    periodo.addEventListener("change", cargar);
+    document.getElementById("nuevo")?.addEventListener("click", () => modal());
+    cargar();
+  }
+</script>

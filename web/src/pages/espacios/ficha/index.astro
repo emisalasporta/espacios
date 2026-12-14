@@ -1,0 +1,161 @@
+---
+/**
+ * Un espacio: sus datos, sus actividades fijas de cada semana y lo que viene.
+ * El responsable del espacio puede cargar y editar sus actividades.
+ */
+import AppLayout from "../../../layouts/AppLayout.astro";
+---
+
+<AppLayout titulo="Espacio">
+  <div id="zona"><div class="vacio">Cargando…</div></div>
+</AppLayout>
+
+<script>
+  import { pb, type Actividad, type Espacio, type ItemAgenda } from "../../../lib/pocketbase";
+  import { requiereSesion, puedeGestionar, esDireccion, usuarioActual, veTodo } from "../../../lib/auth";
+  import { aviso, esc, enlace, fecha, hoyInput, mensajeDeError, montoARS, nombreDia, sumarDias } from "../../../lib/ui";
+  import { AREAS, CARACTERISTICAS, DIAS, TIPOS_ESPACIO, casillas, nombreDe, opciones } from "../../../lib/catalogos";
+  import { listaEspacios, listaUsuarios } from "../../../lib/datos";
+  import { abrirModal, campo, valores } from "../../../lib/modal";
+
+  const zona = document.getElementById("zona")!;
+  const id = new URLSearchParams(location.search).get("id") ?? "";
+  let e: Espacio;
+  let actividades: Actividad[] = [];
+  let proximos: ItemAgenda[] = [];
+
+  function puedeActividades(): boolean {
+    const yo = usuarioActual();
+    return puedeGestionar() || (!!yo && yo.rol === "responsable" && (e.responsables ?? []).includes(yo.id));
+  }
+
+  function modalActividad(a?: Actividad) {
+    abrirModal({
+      titulo: a ? "Editar actividad fija" : "Nueva actividad fija",
+      cuerpo: `<div class="form-grid">
+        ${campo("Nombre", `<input name="nombre" required minlength="2" maxlength="120" value="${esc(a?.nombre ?? "")}" placeholder="Ej.: Escuela de vóley"/>`)}
+        ${campo("Tipo", `<select name="area">${opciones(AREAS, a?.area ?? "", "Elegí")}</select>`)}
+        ${campo("Desde la hora", `<input type="time" name="hora_inicio" required value="${esc(a?.hora_inicio ?? "")}"/>`)}
+        ${campo("Hasta la hora", `<input type="time" name="hora_fin" required value="${esc(a?.hora_fin ?? "")}"/>`)}
+      </div>
+      <div class="sub-titulo">Qué días</div>
+      <div class="checklist">${casillas("dias", DIAS, a?.dias ?? [])}</div>
+      <div class="form-grid" style="margin-top:12px">
+        ${campo("Empieza el", `<input type="date" name="desde" value="${esc(a?.desde ?? "")}"/>`, "Vacío: ya está funcionando.")}
+        ${campo("Termina el", `<input type="date" name="hasta" value="${esc(a?.hasta ?? "")}"/>`, "Vacío: sigue sin fecha de fin.")}
+        ${campo("Profe o encargado", `<input name="responsable_nombre" maxlength="120" value="${esc(a?.responsable_nombre ?? "")}"/>`)}
+        ${campo("Su teléfono", `<input type="tel" name="responsable_telefono" maxlength="40" value="${esc(a?.responsable_telefono ?? "")}"/>`, "Para avisarle si un evento la suspende.")}
+      </div>
+      <label class="chk"><input type="checkbox" name="activa" data-bool ${!a || a.activa ? "checked" : ""}/> Activa</label>`,
+      alGuardar: async (f) => {
+        const v = valores(f);
+        if (!(v.dias as string[]).length) throw new Error("Marcá al menos un día.");
+        if (String(v.hora_fin) <= String(v.hora_inicio)) throw new Error("La hora de fin tiene que ser después de la de inicio.");
+        if (v.desde && v.hasta && String(v.hasta) < String(v.desde)) throw new Error("La fecha de fin no puede ser antes de la de inicio.");
+        const datos = { ...v, espacio: e.id };
+        if (a) await pb.collection("esp_actividades").update(a.id, datos);
+        else await pb.collection("esp_actividades").create(datos);
+        aviso("Actividad guardada");
+        await cargar();
+      },
+      alBorrar: a
+        ? async () => {
+            await pb.collection("esp_actividades").delete(a.id);
+            aviso("Actividad eliminada");
+            await cargar();
+          }
+        : undefined,
+      textoBorrar: "Eliminar",
+      confirmarBorrar: "¿Eliminar esta actividad fija? Si solo se pausa, conviene destildar «Activa».",
+    });
+  }
+
+  function dibujar(usuarios: { id: string; nombre: string }[]) {
+    const hoy = hoyInput();
+    const resp = (e.responsables ?? []).map((x) => usuarios.find((u) => u.id === x)?.nombre).filter(Boolean);
+    const ordenDias = Object.keys(DIAS);
+    const filasAct = actividades
+      .map((a) => {
+        const dias = [...a.dias].sort((x, y) => ordenDias.indexOf(x) - ordenDias.indexOf(y)).map((d) => DIAS[d]).join(", ");
+        const vencida = a.hasta && a.hasta < hoy;
+        const periodo = [a.desde ? `desde ${fecha(a.desde)}` : "", a.hasta ? `hasta ${fecha(a.hasta)}` : ""].filter(Boolean).join(" ");
+        const cuerpo = `<span class="txt"><b>${esc(a.nombre)}</b><span>${esc(dias)} · ${esc(a.hora_inicio)}–${esc(a.hora_fin)}${a.area ? " · " + esc(nombreDe(AREAS, a.area)) : ""}${
+          a.responsable_nombre ? " · " + esc(a.responsable_nombre) : ""
+        }${periodo ? " · " + esc(periodo) : ""}</span></span>
+          <span class="lado">${!a.activa ? `<span class="pill neutral">Pausada</span>` : vencida ? `<span class="pill neutral">Terminó</span>` : `<span class="pill good">Activa</span>`}</span>`;
+        return puedeActividades()
+          ? `<button type="button" class="fila" data-act="${esc(a.id)}" style="width:100%;text-align:left;background:none;border:0;cursor:pointer">${cuerpo}</button>`
+          : `<div class="fila">${cuerpo}</div>`;
+      })
+      .join("");
+    const filasProx = proximos
+      .map((i) => {
+        const cuerpo = `<span class="txt"><b>${esc(i.tipo === "bloqueo" ? "Bloqueado: " + i.titulo : (i.numero ? `N° ${i.numero} · ` : "") + (i.tipo === "armado" ? "Armado: " : "") + i.titulo)}</b>
+          <span>${esc(nombreDia(i.fecha))} ${esc(fecha(i.fecha))} · ${esc(i.desde)}–${esc(i.hasta)}${i.detalle ? " · " + esc(i.detalle) : ""}</span></span>`;
+        return (i.tipo === "pedido" || i.tipo === "armado") && veTodo()
+          ? `<a class="fila" href="${enlace("/pedidos/ficha", { id: i.id })}">${cuerpo}</a>`
+          : `<div class="fila">${cuerpo}</div>`;
+      })
+      .join("");
+    document.title = `${e.nombre} · Espacios`;
+    const t = document.querySelector(".topbar h1");
+    if (t) t.textContent = e.nombre;
+    zona.innerHTML = `
+      <div class="ficha-cab">
+        <div><h2>${esc(e.nombre)}</h2>
+          <div class="meta">${esc(e.expand?.sede?.nombre ?? "")}${e.expand?.sede?.direccion ? " · " + esc(e.expand.sede.direccion) : ""}</div>
+          <div style="margin-top:8px">${!e.activo ? `<span class="pill neutral">De baja</span>` : e.en_formulario ? `<span class="pill good">Se ofrece en el formulario</span>` : `<span class="pill neutral">Solo uso interno</span>`}</div>
+        </div>
+        <div class="acciones"><a class="btn btn-sm btn-ghost" href="/espacios/">Volver</a>
+          <a class="btn btn-sm" href="${enlace("/calendario", { mes: hoy.slice(0, 7), espacio: e.id })}">Ver en el calendario</a></div>
+      </div>
+      <div class="ficha-grid">
+        <div>
+          <div class="caja"><h3>Actividades fijas de cada semana</h3>
+            <p class="nota" style="margin-top:0">Si un evento se pisa con alguna, el sistema lo avisa y arma el mensaje para el profe.</p>
+            <div class="filas">${filasAct || `<div class="panel-vacio">No hay actividades cargadas.</div>`}</div>
+            ${puedeActividades() ? `<div class="caja-botones"><button class="btn btn-sm btn-primary" type="button" data-nueva>Agregar actividad</button></div>` : ""}
+          </div>
+          <div class="caja"><h3>Próximos 30 días</h3>
+            <div class="filas">${filasProx || `<div class="panel-vacio">No hay eventos ni bloqueos.</div>`}</div>
+          </div>
+        </div>
+        <div>
+          <div class="caja"><h3>Datos</h3><dl class="dl">
+            <div><dt>Tipo</dt><dd>${esc(nombreDe(TIPOS_ESPACIO, e.tipo) || "Sin cargar")}</dd></div>
+            ${e.capacidad ? `<div><dt>Capacidad</dt><dd>${e.capacidad} personas</dd></div>` : ""}
+            ${e.valor_hora && veTodo() ? `<div><dt>Valor por hora</dt><dd>${esc(montoARS(e.valor_hora))}</dd></div>` : ""}
+            <div><dt>Responsables</dt><dd>${esc(resp.join(", ") || "Sin asignar")}</dd></div>
+            ${e.caracteristicas?.length ? `<div><dt>Tiene</dt><dd>${esc(e.caracteristicas.map((c) => nombreDe(CARACTERISTICAS, c)).join(", "))}</dd></div>` : ""}
+            ${e.notas && veTodo() ? `<div><dt>Notas</dt><dd>${esc(e.notas)}</dd></div>` : ""}
+          </dl>${esDireccion() ? `<p class="nota">Los datos se cambian desde la lista de espacios.</p>` : ""}</div>
+        </div>
+      </div>`;
+    zona.querySelector("[data-nueva]")?.addEventListener("click", () => modalActividad());
+    zona.querySelectorAll<HTMLButtonElement>("[data-act]").forEach((b) => b.addEventListener("click", () => modalActividad(actividades.find((a) => a.id === b.dataset.act))));
+  }
+
+  async function cargar() {
+    const hoy = hoyInput();
+    const [lista, usuarios, acts, ag] = await Promise.all([
+      listaEspacios(),
+      listaUsuarios(),
+      pb.collection("esp_actividades").getFullList<Actividad>({ filter: pb.filter("espacio = {:e}", { e: id }), sort: "-activa,hora_inicio,nombre", requestKey: "acts" }),
+      pb.send<{ items: ItemAgenda[] }>(`/api/espacios/agenda?${new URLSearchParams({ desde: hoy, hasta: sumarDias(hoy, 30), espacio: id })}`, { method: "GET", requestKey: "ag" }),
+    ]);
+    const encontrado = lista.find((x) => x.id === id);
+    if (!encontrado) throw Object.assign(new Error("no existe"), { status: 404 });
+    e = encontrado;
+    actividades = acts;
+    proximos = ag.items.filter((i) => i.tipo !== "actividad").sort((a, b) => a.fecha.localeCompare(b.fecha) || a.desde.localeCompare(b.desde));
+    dibujar(usuarios);
+  }
+
+  if (requiereSesion()) {
+    if (!id) location.href = "/espacios/";
+    else
+      cargar().catch((er) => {
+        zona.innerHTML = `<div class="card pad">${(er as { status?: number }).status === 404 ? "Ese espacio no existe." : "No se pudo abrir: " + esc(mensajeDeError(er))} <a href="/espacios/">Volver</a></div>`;
+      });
+  }
+</script>

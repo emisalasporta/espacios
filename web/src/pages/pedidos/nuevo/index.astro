@@ -1,0 +1,88 @@
+---
+/**
+ * Cargar un pedido que llegó por otro lado (llamada, nota, una autoridad).
+ * Es el mismo formulario que el público, con dos agregados: elegir una
+ * institución ya cargada y anotar quién lo pidió.
+ */
+import AppLayout from "../../../layouts/AppLayout.astro";
+---
+
+<AppLayout titulo="Cargar un pedido" subtitulo="Para pedidos que llegan por teléfono, nota o en persona">
+  <div id="cargando" class="vacio">Cargando…</div>
+  <form id="formPedido" class="hidden" novalidate style="max-width:860px">
+    <div id="campos"></div>
+    <div class="login-error hidden" id="errorPedido" role="alert"></div>
+    <div class="toolbar">
+      <button class="btn btn-primary" type="submit" id="botonGuardar">Guardar el pedido</button>
+      <a class="btn btn-ghost" href="/pedidos/">Cancelar</a>
+    </div>
+  </form>
+</AppLayout>
+
+<script>
+  import { pb, type Institucion } from "../../../lib/pocketbase";
+  import { requiereSesion, puedeGestionar } from "../../../lib/auth";
+  import { esc, enlace, hoyInput, mensajeDeError, campoInvalido } from "../../../lib/ui";
+  import { htmlFormulario, activarFormulario, cuerpoDelFormulario } from "../../../lib/formularioPedido";
+  import { configuracion, listaEspacios, listaSedes } from "../../../lib/datos";
+
+  const form = document.getElementById("formPedido") as HTMLFormElement;
+  const caja = document.getElementById("errorPedido")!;
+  const boton = document.getElementById("botonGuardar") as HTMLButtonElement;
+
+  async function iniciar() {
+    if (!puedeGestionar()) {
+      document.getElementById("cargando")!.textContent = "Tu usuario no puede cargar pedidos.";
+      return;
+    }
+    const [cfg, sedes, espacios, instituciones] = await Promise.all([
+      configuracion(),
+      listaSedes(),
+      listaEspacios(),
+      pb.collection("esp_instituciones").getFullList<Institucion>({ sort: "nombre", fields: "id,nombre,tipo" }),
+    ]);
+    const activos = espacios.filter((e) => e.activo && sedes.some((s) => s.id === e.sede && s.activa));
+    const datos = {
+      hoy: hoyInput(),
+      dias_anticipacion: cfg.dias_anticipacion,
+      sedes: sedes.filter((s) => s.activa && activos.some((e) => e.sede === s.id)),
+      espacios: activos.map((e) => ({ id: e.id, nombre: e.nombre, sede: e.sede, tipo: e.tipo, capacidad: e.capacidad, caracteristicas: e.caracteristicas })),
+      instituciones,
+    };
+    document.getElementById("cargando")!.classList.add("hidden");
+    if (!datos.espacios.length) {
+      document.getElementById("cargando")!.classList.remove("hidden");
+      document.getElementById("cargando")!.innerHTML = `Primero hay que cargar las sedes y los espacios. <a href="/espacios/">Ir a Espacios</a>`;
+      return;
+    }
+    document.getElementById("campos")!.innerHTML = htmlFormulario(datos, "equipo");
+    activarFormulario(form, datos, "equipo");
+    form.classList.remove("hidden");
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    caja.classList.add("hidden");
+    if (!form.checkValidity()) {
+      const mal = campoInvalido(form);
+      caja.textContent = mal.texto;
+      caja.classList.remove("hidden");
+      mal.campo?.focus();
+      return;
+    }
+    boton.disabled = true;
+    boton.textContent = "Guardando…";
+    try {
+      const r = await pb.send<{ id: string }>("/api/espacios/pedidos", { method: "POST", body: cuerpoDelFormulario(form) });
+      location.href = enlace("/pedidos/ficha", { id: r.id, nuevo: "1" });
+    } catch (err) {
+      caja.textContent = mensajeDeError(err);
+      caja.classList.remove("hidden");
+      caja.scrollIntoView({ block: "center" });
+      boton.disabled = false;
+      boton.textContent = "Guardar el pedido";
+    }
+  });
+
+  if (requiereSesion()) iniciar().catch((e) => (document.getElementById("cargando")!.textContent = "No se pudo cargar: " + esc(mensajeDeError(e))));
+</script>

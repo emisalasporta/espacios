@@ -1,0 +1,129 @@
+---
+import AppLayout from "../../layouts/AppLayout.astro";
+---
+
+<AppLayout titulo="Pedidos" subtitulo="Todos los pedidos de espacios">
+  <div class="toolbar">
+    <label class="field" style="flex:1;min-width:200px"><input type="search" id="buscar" placeholder="Buscar por número, evento, institución o contacto" /></label>
+    <label class="field"><select id="espacio"><option value="">Todos los espacios</option></select></label>
+    <label class="field"><select id="periodo"><option value="futuro">Desde hoy en adelante</option><option value="todo">También los pasados</option></select></label>
+    <a class="btn btn-primary" href="/pedidos/nuevo/" data-solo="gestion">Cargar un pedido</a>
+  </div>
+  <div class="filtros" id="filtros"></div>
+  <div class="card"><div class="filas" id="lista"><div class="vacio">Cargando…</div></div></div>
+  <div style="text-align:center;margin-top:12px"><button class="btn btn-ghost hidden" id="mas" type="button">Ver más</button></div>
+</AppLayout>
+
+<script>
+  import { pb, type Pedido, type EstadoPedido } from "../../lib/pocketbase";
+  import { requiereSesion } from "../../lib/auth";
+  import { esc, enlace, hoyInput, mensajeDeError } from "../../lib/ui";
+  import { ESTADOS, ORDEN_ESTADOS, pillEstado, DECISIONES } from "../../lib/catalogos";
+  import { listaEspacios, nombreEspacio } from "../../lib/datos";
+  import { cuando } from "../../lib/mensajes";
+
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const lista = $("lista");
+  const filtros = $("filtros");
+  const buscar = $<HTMLInputElement>("buscar");
+  const selEspacio = $<HTMLSelectElement>("espacio");
+  const selPeriodo = $<HTMLSelectElement>("periodo");
+  const botonMas = $<HTMLButtonElement>("mas");
+
+  const params = new URLSearchParams(location.search);
+  let grupo = params.get("estado") ?? "abiertos";
+  let pagina = 1;
+  const GRUPOS: Record<string, { nombre: string; estados: EstadoPedido[] }> = {
+    abiertos: { nombre: "Abiertos", estados: ["pendiente", "evaluacion", "viable"] },
+    ...Object.fromEntries(ORDEN_ESTADOS.map((e) => [e, { nombre: ESTADOS[e].nombre, estados: [e] }])),
+    todos: { nombre: "Todos", estados: [] },
+  };
+
+  function filtro(conGrupo = true): string {
+    const partes: string[] = [];
+    const hoy = hoyInput();
+    if (selPeriodo.value === "futuro") partes.push(pb.filter("fecha_hasta >= {:hoy}", { hoy }));
+    if (selEspacio.value) partes.push(pb.filter("espacio = {:e}", { e: selEspacio.value }));
+    const q = buscar.value.trim();
+    if (q) {
+      const n = Number(q.replace(/\D/g, ""));
+      const texto = pb.filter(
+        "titulo ~ {:q} || institucion_nombre ~ {:q} || solicitante_nombre ~ {:q} || solicitante_telefono ~ {:q}",
+        { q },
+      );
+      partes.push(/^\s*n?°?\s*\d+\s*$/i.test(q) && n ? `(${texto} || numero = ${n})` : `(${texto})`);
+    }
+    const g = GRUPOS[grupo];
+    if (conGrupo && g?.estados.length) partes.push("(" + g.estados.map((e) => `estado = "${e}"`).join(" || ") + ")");
+    return partes.join(" && ");
+  }
+
+  async function contar() {
+    // Una sola consulta liviana para los números de cada chip.
+    const todos = await pb.collection("esp_pedidos").getFullList<Pick<Pedido, "estado">>({
+      filter: filtro(false), fields: "estado", requestKey: "contar",
+    });
+    const c: Record<string, number> = { todos: todos.length };
+    for (const p of todos) c[p.estado] = (c[p.estado] ?? 0) + 1;
+    c.abiertos = (c.pendiente ?? 0) + (c.evaluacion ?? 0) + (c.viable ?? 0);
+    filtros.innerHTML = Object.entries(GRUPOS)
+      .map(([k, g]) => `<button type="button" data-g="${k}" class="${k === grupo ? "on" : ""}">${esc(g.nombre)}<span class="c">${c[k] ?? 0}</span></button>`)
+      .join("");
+    filtros.querySelectorAll<HTMLButtonElement>("button").forEach((b) =>
+      b.addEventListener("click", () => {
+        grupo = b.dataset.g!;
+        history.replaceState(null, "", enlace("/pedidos", { estado: grupo === "abiertos" ? undefined : grupo }));
+        cargar(true);
+      }),
+    );
+  }
+
+  async function cargar(desdeCero: boolean) {
+    if (desdeCero) pagina = 1;
+    try {
+      const [res, espacios] = await Promise.all([
+        pb.collection("esp_pedidos").getList<Pedido>(pagina, 50, {
+          filter: filtro(), sort: selPeriodo.value === "futuro" ? "fecha_desde,hora_inicio" : "-fecha_desde", requestKey: "lista",
+        }),
+        listaEspacios(),
+        contar(),
+      ]);
+      const html = res.items
+        .map((p) => {
+          const marcas = [
+            DECISIONES.includes(p.estado) && !p.avisado ? `<span class="urg-hoy">sin avisar</span>` : "",
+            p.estado === "viable" && !p.contra_exenta && !p.convenio_firmado ? `<span>falta convenio</span>` : "",
+          ].filter(Boolean).join("");
+          return `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}">
+            <span class="n">${p.numero}</span>
+            <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(p.institucion_nombre)} · ${esc(nombreEspacio(espacios, p.espacio))}</span><span>${esc(cuando(p))}</span></span>
+            <span class="lado">${pillEstado(p.estado)}${marcas}</span></a>`;
+        })
+        .join("");
+      if (desdeCero) lista.innerHTML = html || `<div class="vacio">No hay pedidos con estos filtros.</div>`;
+      else lista.insertAdjacentHTML("beforeend", html);
+      botonMas.classList.toggle("hidden", res.page >= res.totalPages);
+    } catch (e) {
+      if ((e as { isAbort?: boolean })?.isAbort) return;
+      lista.innerHTML = `<div class="vacio">No se pudo cargar: ${esc(mensajeDeError(e))}</div>`;
+    }
+  }
+
+  if (requiereSesion()) {
+    listaEspacios().then((esp) => {
+      selEspacio.insertAdjacentHTML("beforeend", esp.map((e) => `<option value="${esc(e.id)}">${esc(nombreEspacio(esp, e.id))}</option>`).join(""));
+    });
+    let reloj = 0;
+    buscar.addEventListener("input", () => {
+      clearTimeout(reloj);
+      reloj = window.setTimeout(() => cargar(true), 300);
+    });
+    selEspacio.addEventListener("change", () => cargar(true));
+    selPeriodo.addEventListener("change", () => cargar(true));
+    botonMas.addEventListener("click", () => {
+      pagina++;
+      cargar(false);
+    });
+    cargar(true);
+  }
+</script>

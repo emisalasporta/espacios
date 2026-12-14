@@ -1,0 +1,198 @@
+/// <reference path="../pb_data/types.d.ts" />
+
+/**
+ * Historial de cambios (lo usa 30_historial.pb.js y las rutas de pedidos).
+ *
+ * Cada línea dice quién, qué hizo, en qué sección, sobre qué registro y, si
+ * tiene que ver con un pedido, cuál. En los cambios queda el detalle campo por
+ * campo (antes → después). Nunca se anotan contraseñas.
+ *
+ * Si anotar falla, el cambio igual
+ * se hace. El historial nunca traba el trabajo.
+ */
+
+const OCULTOS = {
+  id: 1, password: 1, tokenKey: 1, created: 1, updated: 1,
+  emailVisibility: 1, verified: 1, debe_cambiar_clave: 1, clave: 1, codigo: 1,
+  estado_desde: 1,
+};
+const MAX_TEXTO = 300;
+const MAX_CAMPOS = 60;
+
+const SECCION = {
+  esp_sedes: "Sedes", esp_espacios: "Espacios", esp_actividades: "Actividades fijas",
+  esp_bloqueos: "Bloqueos", esp_instituciones: "Instituciones", esp_pedidos: "Pedidos",
+  esp_tareas: "Tareas", esp_config: "Configuración", usuarios: "Usuarios",
+};
+
+const ESTADOS = {
+  pendiente: "Pendiente", evaluacion: "En evaluación", viable: "Viable, falta convenio",
+  aprobado: "Aprobado", inviable: "No se puede", cancelado: "Cancelado",
+};
+
+function recortar(v) {
+  if (v === null || v === undefined) return "";
+  let t = typeof v === "string" ? v : JSON.stringify(v);
+  if (t === undefined || t === null) t = "";
+  return t.length > MAX_TEXTO ? t.slice(0, MAX_TEXTO) + "…" : t;
+}
+
+function leerJson(r, nombre) {
+  try {
+    const crudo = toString(r.get(nombre));
+    if (!crudo) return null;
+    return JSON.parse(crudo);
+  } catch (_) {
+    return null;
+  }
+}
+
+function nombreDe(app, coleccionId, id) {
+  if (!id) return "";
+  try {
+    const d = app.findRecordById(coleccionId, id);
+    const c = d.collection().name;
+    if (c === "esp_pedidos") return "N° " + d.getInt("numero");
+    return d.getString("nombre") || d.getString("titulo") || id;
+  } catch (_) {
+    return id;
+  }
+}
+
+function valor(app, r, campo) {
+  const n = campo.name;
+  const t = campo.type();
+  if (t === "json") return leerJson(r, n);
+  if (t === "bool") return r.getBool(n) ? "Sí" : "No";
+  if (t === "relation") {
+    const ids = r.getStringSlice(n);
+    return ids.map((id) => nombreDe(app, campo.collectionId, id)).join(", ");
+  }
+  if (t === "select") {
+    const v = r.getStringSlice(n);
+    if (n === "estado" && v.length === 1) return ESTADOS[v[0]] || v[0];
+    return v.join(", ");
+  }
+  return r.getString(n);
+}
+
+function iguales(a, b) {
+  return JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+}
+
+function diferencias(app, r) {
+  const antes = r.original();
+  const cambios = {};
+  let n = 0;
+  for (const campo of r.collection().fields) {
+    const nombre = campo.name;
+    if (OCULTOS[nombre] || campo.hidden) continue;
+    const a = valor(app, antes, campo);
+    const d = valor(app, r, campo);
+    if (iguales(a, d)) continue;
+    if (n >= MAX_CAMPOS) break;
+    cambios[nombre] = { antes: recortar(a), despues: recortar(d) };
+    n++;
+  }
+  return cambios;
+}
+
+function autor(auth) {
+  if (!auth) return { id: "", nombre: "Formulario público" };
+  try {
+    if (auth.collection().name !== "usuarios") return { id: "", nombre: "Soporte (panel técnico)" };
+  } catch (_) {
+    return { id: "", nombre: "Sistema" };
+  }
+  return { id: auth.id, nombre: auth.getString("nombre") };
+}
+
+function pedidoDe(r) {
+  const c = r.collection().name;
+  if (c === "esp_pedidos") return r.id;
+  if (c === "esp_tareas") return r.getString("pedido");
+  return "";
+}
+
+function resumen(app, accion, r, cambios, cuerpo) {
+  const c = r.collection().name;
+  const tres = (v) => v[{ crear: 0, editar: 1, borrar: 2 }[accion]] || "";
+  const nom = r.getString("nombre") || r.getString("titulo");
+  switch (c) {
+    case "esp_pedidos": {
+      const num = "N° " + r.getInt("numero");
+      if (accion === "estado") return `Pasó el pedido ${num} a «${ESTADOS[r.getString("estado")] || r.getString("estado")}»`;
+      if (accion === "editar" && cambios && cambios.avisado && r.getBool("avisado"))
+        return `Marcó que avisó a la institución del pedido ${num}`;
+      return tres([`Cargó el pedido ${num} (${nom})`, `Editó el pedido ${num}`, `Borró el pedido ${num} (${nom})`]);
+    }
+    case "esp_tareas":
+      if (accion === "editar" && r.getString("estado") === "hecha" && cambios && cambios.estado) return `Terminó la tarea «${nom}»`;
+      return tres([`Creó la tarea «${nom}»`, `Editó la tarea «${nom}»`, `Borró la tarea «${nom}»`]);
+    case "esp_sedes":
+      return tres([`Dio de alta la sede ${nom}`, `Editó la sede ${nom}`, `Borró la sede ${nom}`]);
+    case "esp_espacios":
+      return tres([`Dio de alta el espacio ${nom}`, `Editó el espacio ${nom}`, `Borró el espacio ${nom}`]);
+    case "esp_actividades":
+      return tres([`Cargó la actividad fija ${nom}`, `Editó la actividad fija ${nom}`, `Borró la actividad fija ${nom}`]);
+    case "esp_bloqueos":
+      return tres([`Bloqueó fechas: ${nom}`, `Editó el bloqueo ${nom}`, `Quitó el bloqueo ${nom}`]);
+    case "esp_instituciones":
+      return tres([`Dio de alta la institución ${nom}`, `Editó la institución ${nom}`, `Borró la institución ${nom}`]);
+    case "esp_config":
+      return "Cambió la configuración";
+    case "usuarios":
+      if (accion === "editar" && cuerpo && cuerpo.password) return `Cambió la contraseña de ${nom}`;
+      return tres([`Creó el usuario de ${nom}`, `Editó el usuario de ${nom}`, `Borró el usuario de ${nom}`]);
+  }
+  return tres(["Creó un registro", "Editó un registro", "Borró un registro"]);
+}
+
+function guardar(app, datos) {
+  const linea = new Record(app.findCollectionByNameOrId("esp_historial"));
+  for (const k in datos) {
+    if (datos[k] === null || datos[k] === undefined || datos[k] === "") continue;
+    linea.set(k, datos[k]);
+  }
+  app.save(linea);
+}
+
+/** Arma la línea sin guardarla (para borrados: después ya no se puede leer). */
+function preparar(app, auth, accion, r, cambios, cuerpo) {
+  const quien = autor(auth);
+  let detalle = cambios;
+  if (r.collection().name === "usuarios" && cuerpo && cuerpo.password) {
+    detalle = detalle || {};
+    detalle["contraseña"] = { antes: "", despues: "(se cambió)" };
+  }
+  if (detalle && !Object.keys(detalle).length) detalle = null;
+  let acc = accion;
+  if (accion === "editar" && r.collection().name === "esp_pedidos" && cambios && cambios.estado) acc = "estado";
+  return {
+    quien: quien.id,
+    quien_nombre: quien.nombre,
+    accion: acc,
+    seccion: SECCION[r.collection().name] || r.collection().name,
+    registro: r.id,
+    pedido: accion === "borrar" && r.collection().name === "esp_pedidos" ? "" : pedidoDe(r),
+    resumen: resumen(app, acc, r, cambios, cuerpo),
+    cambios: detalle,
+  };
+}
+
+function anotar(app, auth, accion, r, cambios, cuerpo) {
+  guardar(app, preparar(app, auth, accion, r, cambios, cuerpo));
+}
+
+function anotarIngreso(app, r) {
+  guardar(app, {
+    quien: r.id,
+    quien_nombre: r.getString("nombre"),
+    accion: "ingreso",
+    seccion: "Usuarios",
+    registro: r.id,
+    resumen: "Entró al sistema",
+  });
+}
+
+module.exports = { diferencias, preparar, guardar, anotar, anotarIngreso, SECCION };

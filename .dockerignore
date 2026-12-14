@@ -1,0 +1,8 @@
+node_modules
+web/node_modules
+web/dist
+web/.astro
+pb_data
+pocketbase
+pruebas
+.git

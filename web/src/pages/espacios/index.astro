@@ -1,0 +1,176 @@
+---
+/**
+ * Sedes (polideportivos, complejos) y sus espacios.
+ * La dirección los da de alta y los edita; los demás los ven.
+ */
+import AppLayout from "../../layouts/AppLayout.astro";
+---
+
+<AppLayout titulo="Espacios" subtitulo="Sedes y espacios que se prestan">
+  <div class="toolbar">
+    <label class="chk" style="margin:0"><input type="checkbox" id="ver-bajas" /> Mostrar los dados de baja</label>
+    <span class="empuja"></span>
+    <button class="btn" type="button" id="nueva-sede" data-solo="direccion">Nueva sede</button>
+    <button class="btn btn-primary" type="button" id="nuevo-espacio" data-solo="direccion">Nuevo espacio</button>
+  </div>
+  <div class="apilado" id="lista"><div class="vacio">Cargando…</div></div>
+</AppLayout>
+
+<script>
+  import { pb, type Espacio, type Sede, type Usuario } from "../../lib/pocketbase";
+  import { requiereSesion, esDireccion, usuarioActual, aplicarPermisos } from "../../lib/auth";
+  import { aviso, esc, enlace, mensajeDeError, montoARS } from "../../lib/ui";
+  import { CARACTERISTICAS, TIPOS_ESPACIO, casillas, nombreDe, opciones } from "../../lib/catalogos";
+  import { listaEspacios, listaSedes, listaUsuarios, refrescar } from "../../lib/datos";
+  import { abrirModal, campo, valores } from "../../lib/modal";
+
+  const lista = document.getElementById("lista")!;
+  const verBajas = document.getElementById("ver-bajas") as HTMLInputElement;
+  let sedes: Sede[] = [];
+  let espacios: Espacio[] = [];
+  let usuarios: Usuario[] = [];
+
+  const num = (v: unknown) => (v === "" || v === undefined ? 0 : Number(v));
+
+  function modalSede(s?: Sede) {
+    abrirModal({
+      titulo: s ? "Editar sede" : "Nueva sede",
+      ancho: "chico",
+      cuerpo: `${campo("Nombre", `<input name="nombre" required minlength="2" maxlength="120" value="${esc(s?.nombre ?? "")}" placeholder="Ej.: Polideportivo Capital"/>`)}
+        ${campo("Dirección", `<input name="direccion" maxlength="200" value="${esc(s?.direccion ?? "")}"/>`, "La ven las instituciones en el formulario.")}
+        ${campo("Teléfono", `<input name="telefono" maxlength="40" value="${esc(s?.telefono ?? "")}"/>`)}
+        ${campo("Notas internas", `<textarea name="notas" rows="2" maxlength="1000">${esc(s?.notas ?? "")}</textarea>`)}
+        ${campo("Orden en las listas", `<input type="number" name="orden" step="1" value="${s?.orden ?? ""}"/>`, "Las de número más bajo aparecen primero.")}
+        <label class="chk"><input type="checkbox" name="activa" data-bool ${!s || s.activa ? "checked" : ""}/> Activa (si la das de baja, sus espacios no se ofrecen)</label>`,
+      alGuardar: async (f) => {
+        const v = valores(f);
+        const datos = { ...v, orden: num(v.orden) };
+        if (s) await pb.collection("esp_sedes").update(s.id, datos);
+        else await pb.collection("esp_sedes").create(datos);
+        aviso("Sede guardada");
+        await cargar();
+      },
+      alBorrar: s
+        ? async () => {
+            if (espacios.some((e) => e.sede === s.id)) throw new Error("Tiene espacios cargados. Movelos o dala de baja en lugar de borrarla.");
+            await pb.collection("esp_sedes").delete(s.id);
+            aviso("Sede eliminada");
+            await cargar();
+          }
+        : undefined,
+      textoBorrar: "Eliminar sede",
+      confirmarBorrar: "¿Eliminar esta sede? Solo se puede si no tiene espacios.",
+    });
+  }
+
+  function modalEspacio(e?: Espacio, sedeId?: string) {
+    const candidatos = usuarios.filter((u) => u.activo && (u.rol === "responsable" || e?.responsables?.includes(u.id)));
+    abrirModal({
+      titulo: e ? "Editar espacio" : "Nuevo espacio",
+      cuerpo: `<div class="form-grid">
+        ${campo("Sede", `<select name="sede" required>${sedes.map((s) => `<option value="${esc(s.id)}" ${s.id === (e?.sede ?? sedeId) ? "selected" : ""}>${esc(s.nombre)}</option>`).join("")}</select>`)}
+        ${campo("Nombre", `<input name="nombre" required minlength="2" maxlength="120" value="${esc(e?.nombre ?? "")}" placeholder="Ej.: Cancha 1"/>`)}
+        ${campo("Tipo", `<select name="tipo">${opciones(TIPOS_ESPACIO, e?.tipo ?? "", "Elegí")}</select>`)}
+        ${campo("Capacidad (personas)", `<input type="number" name="capacidad" min="0" step="1" value="${e?.capacidad ?? ""}"/>`)}
+        ${campo("Valor de referencia por hora ($)", `<input type="number" name="valor_hora" min="0" step="1" value="${e?.valor_hora ?? ""}"/>`, "Opcional. Sirve para calcular la contraprestación.")}
+        ${campo("Orden en las listas", `<input type="number" name="orden" step="1" value="${e?.orden ?? ""}"/>`)}
+      </div>
+      <div class="sub-titulo">Qué tiene</div>
+      <div class="checklist">${casillas("caracteristicas", CARACTERISTICAS, e?.caracteristicas ?? [])}</div>
+      <div class="sub-titulo">Responsables</div>
+      ${
+        candidatos.length
+          ? `<div class="checklist">${casillas("responsables", Object.fromEntries(candidatos.map((u) => [u.id, u.nombre])), e?.responsables ?? [])}</div>`
+          : `<p class="nota" style="margin-top:0">Todavía no hay personas con el rol «Responsable de espacio». Se cargan en Configuración › Usuarios.</p>`
+      }
+      <div class="form-grid" style="margin-top:12px">
+        ${campo("Notas internas", `<textarea name="notas" rows="2" maxlength="1000">${esc(e?.notas ?? "")}</textarea>`, "", true)}
+      </div>
+      <label class="chk"><input type="checkbox" name="activo" data-bool ${!e || e.activo ? "checked" : ""}/> Activo</label>
+      <label class="chk"><input type="checkbox" name="en_formulario" data-bool ${!e || e.en_formulario ? "checked" : ""}/> Se ofrece en el formulario público</label>`,
+      alGuardar: async (f) => {
+        const v = valores(f);
+        const datos = { ...v, capacidad: num(v.capacidad), valor_hora: num(v.valor_hora), orden: num(v.orden), responsables: v.responsables ?? [] };
+        if (e) await pb.collection("esp_espacios").update(e.id, datos);
+        else await pb.collection("esp_espacios").create(datos);
+        aviso("Espacio guardado");
+        await cargar();
+      },
+      alBorrar: e
+        ? async () => {
+            try {
+              await pb.collection("esp_espacios").delete(e.id);
+            } catch (er) {
+              if ((er as { status?: number }).status === 400) throw new Error("Tiene pedidos o bloqueos cargados: no se puede borrar. Dalo de baja (destildá «Activo»).");
+              throw er;
+            }
+            aviso("Espacio eliminado");
+            await cargar();
+          }
+        : undefined,
+      textoBorrar: "Eliminar espacio",
+      confirmarBorrar: "¿Eliminar este espacio y sus actividades fijas? Si tiene pedidos no se va a poder: en ese caso conviene darlo de baja.",
+    });
+  }
+
+  function dibujar() {
+    const yo = usuarioActual();
+    const todas = verBajas.checked ? sedes : sedes.filter((s) => s.activa);
+    if (!todas.length) {
+      lista.innerHTML = `<div class="card pad vacio">${esDireccion() ? "Todavía no hay sedes. Empezá con «Nueva sede»." : "Todavía no hay sedes cargadas."}</div>`;
+      return;
+    }
+    lista.innerHTML = todas
+      .map((s) => {
+        const suyos = espacios.filter((e) => e.sede === s.id && (verBajas.checked || e.activo));
+        return `<div class="card pad">
+          <div class="sede-cab">
+            <div><h3>${esc(s.nombre)} ${s.activa ? "" : `<span class="pill neutral">De baja</span>`}</h3>
+              <div class="meta">${esc([s.direccion, s.telefono].filter(Boolean).join(" · ") || "Sin dirección cargada")}</div></div>
+            <div data-solo="direccion" style="display:flex;gap:6px">
+              <button class="btn btn-sm btn-ghost" type="button" data-sede="${esc(s.id)}">Editar sede</button>
+              <button class="btn btn-sm" type="button" data-nuevo-en="${esc(s.id)}">Agregar espacio</button>
+            </div>
+          </div>
+          <div class="filas">${
+            suyos
+              .map((e) => {
+                const resp = (e.responsables ?? []).map((id) => usuarios.find((u) => u.id === id)?.nombre).filter(Boolean);
+                const mio = yo && e.responsables?.includes(yo.id);
+                const datos = [nombreDe(TIPOS_ESPACIO, e.tipo), e.capacidad ? `${e.capacidad} personas` : "", e.valor_hora ? `${montoARS(e.valor_hora)}/h` : ""].filter(Boolean).join(" · ");
+                return `<a class="fila" href="${enlace("/espacios/ficha", { id: e.id })}"><span class="txt"><b>${esc(e.nombre)}</b>
+                  <span>${esc(datos || "Sin datos")}${resp.length ? " · Responsable: " + esc(resp.join(", ")) : ""}</span>
+                  ${e.caracteristicas?.length ? `<span class="etiquetas">${e.caracteristicas.map((c) => `<span>${esc(nombreDe(CARACTERISTICAS, c))}</span>`).join("")}</span>` : ""}</span>
+                  <span class="lado">${mio ? `<span class="pill info">Tuyo</span>` : ""}${
+                    !e.activo ? `<span class="pill neutral">De baja</span>` : e.en_formulario ? `<span class="pill good">En el formulario</span>` : `<span class="pill neutral">Solo interno</span>`
+                  }</span></a>`;
+              })
+              .join("") || `<div class="panel-vacio">Sin espacios.</div>`
+          }</div></div>`;
+      })
+      .join("");
+    lista.querySelectorAll<HTMLButtonElement>("[data-sede]").forEach((b) => b.addEventListener("click", () => modalSede(sedes.find((s) => s.id === b.dataset.sede))));
+    lista.querySelectorAll<HTMLButtonElement>("[data-nuevo-en]").forEach((b) => b.addEventListener("click", () => modalEspacio(undefined, b.dataset.nuevoEn)));
+    aplicarPermisos(lista);
+  }
+
+  async function cargar() {
+    refrescar();
+    try {
+      [sedes, espacios, usuarios] = await Promise.all([listaSedes(), listaEspacios(), listaUsuarios()]);
+      dibujar();
+    } catch (e) {
+      lista.innerHTML = `<div class="card pad">No se pudo cargar: ${esc(mensajeDeError(e))}</div>`;
+    }
+  }
+
+  if (requiereSesion()) {
+    verBajas.addEventListener("change", dibujar);
+    document.getElementById("nueva-sede")?.addEventListener("click", () => modalSede());
+    document.getElementById("nuevo-espacio")?.addEventListener("click", () => {
+      if (!sedes.length) return aviso("Primero cargá una sede.", "error");
+      modalEspacio();
+    });
+    cargar();
+  }
+</script>

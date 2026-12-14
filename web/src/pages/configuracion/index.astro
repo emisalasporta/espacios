@@ -1,0 +1,351 @@
+---
+/**
+ * Configuración (solo la dirección): plazos, datos de contacto, el enlace y
+ * el QR del formulario, feriados, sugerencias de contraprestación y, para el
+ * administrador, las personas que entran a la plataforma.
+ */
+import AppLayout from "../../layouts/AppLayout.astro";
+---
+
+<AppLayout titulo="Configuración" subtitulo="Plazos, formulario y personas">
+  <div id="sin-permiso" class="card pad hidden">Esta sección es solo para la dirección.</div>
+  <div id="todo" class="hidden">
+    <div class="tabs" role="tablist">
+      <button type="button" data-tab="parametros" class="active">Plazos y contacto</button>
+      <button type="button" data-tab="formulario">Formulario y QR</button>
+      <button type="button" data-tab="feriados">Feriados</button>
+      <button type="button" data-tab="sugerencias">Contraprestaciones</button>
+      <button type="button" data-tab="usuarios" data-solo="admin">Usuarios</button>
+    </div>
+
+    <section class="tabpane" data-pane="parametros">
+      <form id="f-param" class="card pad" style="max-width:760px" novalidate>
+        <div class="form-grid" id="campos-param"></div>
+        <div class="login-error hidden" data-error role="alert"></div>
+        <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="submit">Guardar</button></div>
+      </form>
+    </section>
+
+    <section class="tabpane hidden" data-pane="formulario">
+      <div class="card pad" style="max-width:760px">
+        <p style="margin-top:0">Este es el enlace que se comparte con clubes, escuelas e instituciones. No necesitan usuario.</p>
+        <div class="copiar"><input id="enlace-form" readonly /><button class="btn" type="button" id="copiar-enlace">Copiar</button></div>
+        <div class="qr" style="margin-top:16px">
+          <canvas id="qr"></canvas>
+          <div>
+            <p class="nota" style="margin-top:0">Para imprimir en carteles o mandar como imagen.</p>
+            <button class="btn" type="button" id="bajar-qr">Descargar el QR</button>
+            <a class="btn btn-ghost" id="abrir-form" target="_blank" rel="noopener">Abrir el formulario</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tabpane hidden" data-pane="feriados">
+      <div class="card pad" style="max-width:760px">
+        <p style="margin-top:0" class="nota">No cuentan como días hábiles para calcular el plazo de respuesta.</p>
+        <div class="toolbar">
+          <label class="field"><input type="date" id="nuevo-feriado" aria-label="Fecha del feriado" /></label>
+          <button class="btn" type="button" id="agregar-feriado">Agregar</button>
+        </div>
+        <div class="filas" id="lista-feriados"></div>
+        <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="button" id="guardar-feriados">Guardar feriados</button></div>
+      </div>
+    </section>
+
+    <section class="tabpane hidden" data-pane="sugerencias">
+      <form id="f-sug" class="card pad" style="max-width:760px" novalidate>
+        <p style="margin-top:0" class="nota">Cuando llega un pedido, se propone esta contraprestación según el tipo de institución. Siempre se puede cambiar en cada pedido. Vacío: no se propone nada.</p>
+        <div id="campos-sug"></div>
+        <div class="login-error hidden" data-error role="alert"></div>
+        <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="submit">Guardar</button></div>
+      </form>
+    </section>
+
+    <section class="tabpane hidden" data-pane="usuarios" data-solo="admin">
+      <div class="toolbar">
+        <label class="chk" style="margin:0"><input type="checkbox" id="ver-inactivos" /> Mostrar los dados de baja</label>
+        <span class="empuja"></span>
+        <button class="btn btn-primary" type="button" id="nuevo-usuario">Nueva persona</button>
+      </div>
+      <div class="card"><div class="filas" id="lista-usuarios"></div></div>
+    </section>
+  </div>
+</AppLayout>
+
+<script>
+  import QRCode from "qrcode";
+  import { pb, type Config, type Rol, type Usuario } from "../../lib/pocketbase";
+  import { requiereSesion, esDireccion, esAdmin, usuarioActual, NOMBRE_ROL, AYUDA_ROL, aplicarPermisos } from "../../lib/auth";
+  import { aviso, esc, fecha, iniciales, colorDe, mensajeDeError, nombreDia } from "../../lib/ui";
+  import { TIPOS_INSTITUCION } from "../../lib/catalogos";
+  import { refrescar } from "../../lib/datos";
+  import { abrirModal, campo, valores } from "../../lib/modal";
+
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  let cfg: Config;
+  let feriados: string[] = [];
+
+  /* ── Pestañas ── */
+  function pestañas() {
+    const botones = document.querySelectorAll<HTMLButtonElement>(".tabs [data-tab]");
+    const ir = (t: string) => {
+      botones.forEach((b) => b.classList.toggle("active", b.dataset.tab === t));
+      document.querySelectorAll<HTMLElement>("[data-pane]").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== t));
+      history.replaceState(null, "", `#${t}`);
+    };
+    botones.forEach((b) => b.addEventListener("click", () => ir(b.dataset.tab!)));
+    const inicial = location.hash.slice(1);
+    if ([...botones].some((b) => b.dataset.tab === inicial)) ir(inicial);
+  }
+
+  function errorEn(form: HTMLFormElement, texto = "") {
+    const c = form.querySelector<HTMLElement>("[data-error]")!;
+    c.textContent = texto;
+    c.classList.toggle("hidden", !texto);
+  }
+
+  async function guardarConfig(datos: Partial<Config>) {
+    cfg = await pb.collection("esp_config").update<Config>(cfg.id, datos);
+    refrescar();
+  }
+
+  /* ── Plazos y contacto ── */
+  function parametros() {
+    const n = (k: keyof Config, etiqueta: string, ayuda: string, min: number, max: number) =>
+      campo(etiqueta, `<input type="number" name="${k}" required min="${min}" max="${max}" step="1" value="${esc(cfg[k] as number)}"/>`, ayuda);
+    $("campos-param").innerHTML = `
+      ${campo("Nombre del organismo", `<input name="organismo" required maxlength="150" value="${esc(cfg.organismo)}"/>`, "Firma los mensajes a las instituciones.", true)}
+      ${campo("Teléfono de contacto", `<input name="contacto_telefono" maxlength="40" value="${esc(cfg.contacto_telefono ?? "")}"/>`, "Lo ven las instituciones.")}
+      ${campo("Correo de contacto", `<input type="email" name="contacto_email" maxlength="150" value="${esc(cfg.contacto_email ?? "")}"/>`, "Lo ven las instituciones.")}
+      ${campo("Dónde se firma el convenio", `<input name="lugar_convenio" maxlength="300" value="${esc(cfg.lugar_convenio ?? "")}" placeholder="Ej.: Secretaría, Av. Belgrano 1234, de 8 a 13"/>`, "Va en el mensaje cuando el pedido es viable.", true)}
+      ${n("dias_anticipacion", "Días de anticipación", "Con cuánto tiempo hay que pedir. Si piden con menos, se avisa pero se recibe igual.", 0, 365)}
+      ${n("dias_habiles_respuesta", "Días hábiles para responder", "Plazo del equipo para contestar.", 1, 60)}
+      ${n("dias_firma_convenio", "Días para firmar el convenio", "Desde que se marca viable.", 1, 60)}
+      ${n("dias_entrega_antes", "Días antes para la contraprestación", "Cuántos días antes del evento se entrega.", 0, 60)}`;
+    const f = $<HTMLFormElement>("f-param");
+    f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      errorEn(f);
+      if (!f.checkValidity()) return errorEn(f, "Revisá los campos marcados: hay alguno vacío o fuera de rango.");
+      const v = valores(f);
+      try {
+        await guardarConfig({
+          ...v,
+          dias_anticipacion: Number(v.dias_anticipacion),
+          dias_habiles_respuesta: Number(v.dias_habiles_respuesta),
+          dias_firma_convenio: Number(v.dias_firma_convenio),
+          dias_entrega_antes: Number(v.dias_entrega_antes),
+        } as Partial<Config>);
+        aviso("Configuración guardada");
+      } catch (e) {
+        errorEn(f, mensajeDeError(e));
+      }
+    });
+  }
+
+  /* ── Formulario y QR ── */
+  function formulario() {
+    const url = `${location.origin}/pedir/`;
+    $<HTMLInputElement>("enlace-form").value = url;
+    $<HTMLAnchorElement>("abrir-form").href = url;
+    $("copiar-enlace").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        aviso("Enlace copiado");
+      } catch {
+        $<HTMLInputElement>("enlace-form").select();
+      }
+    });
+    $("bajar-qr").addEventListener("click", async () => {
+      const dato = await QRCode.toDataURL(url, { width: 1024, margin: 2, color: { dark: "#222a59", light: "#ffffff" } });
+      const a = document.createElement("a");
+      a.href = dato;
+      a.download = "qr-pedir-espacios.png";
+      a.click();
+    });
+    // El QR se dibuja aparte: si falla, el resto de la pantalla sigue andando.
+    const canvas = $<HTMLCanvasElement>("qr");
+    QRCode.toCanvas(canvas, url, { width: 220, margin: 1, color: { dark: "#222a59", light: "#ffffff" } }).catch(() => {
+      canvas.replaceWith(Object.assign(document.createElement("p"), { className: "nota", textContent: "No se pudo dibujar el QR acá. Usá «Descargar el QR»." }));
+    });
+  }
+
+  /* ── Feriados ── */
+  function dibujarFeriados() {
+    $("lista-feriados").innerHTML = feriados.length
+      ? feriados
+          .map(
+            (d) => `<div class="fila"><span class="txt"><b>${esc(fecha(d))}</b><span>${esc(nombreDia(d))}</span></span>
+              <span class="lado"><button class="btn btn-sm btn-ghost" type="button" data-quitar="${esc(d)}">Quitar</button></span></div>`,
+          )
+          .join("")
+      : `<div class="panel-vacio">No hay feriados cargados.</div>`;
+    $("lista-feriados")
+      .querySelectorAll<HTMLButtonElement>("[data-quitar]")
+      .forEach((b) =>
+        b.addEventListener("click", () => {
+          feriados = feriados.filter((x) => x !== b.dataset.quitar);
+          dibujarFeriados();
+        }),
+      );
+  }
+  function feriadosPantalla() {
+    feriados = [...(cfg.feriados ?? [])].sort();
+    dibujarFeriados();
+    $("agregar-feriado").addEventListener("click", () => {
+      const d = $<HTMLInputElement>("nuevo-feriado").value;
+      if (!d) return aviso("Elegí una fecha.", "error");
+      if (!feriados.includes(d)) feriados = [...feriados, d].sort();
+      $<HTMLInputElement>("nuevo-feriado").value = "";
+      dibujarFeriados();
+    });
+    $("guardar-feriados").addEventListener("click", async () => {
+      try {
+        await guardarConfig({ feriados });
+        aviso("Feriados guardados");
+      } catch (e) {
+        aviso(mensajeDeError(e), "error");
+      }
+    });
+  }
+
+  /* ── Sugerencias de contraprestación ── */
+  function sugerencias() {
+    const s = cfg.sugerencias_contra ?? {};
+    $("campos-sug").innerHTML = Object.entries(TIPOS_INSTITUCION)
+      .map(([k, nombre]) => campo(nombre, `<textarea name="${esc(k)}" rows="2" maxlength="1000">${esc(s[k] ?? "")}</textarea>`))
+      .join("");
+    const f = $<HTMLFormElement>("f-sug");
+    f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      errorEn(f);
+      const v = valores(f);
+      const limpio: Record<string, string> = {};
+      for (const [k, t] of Object.entries(v)) if (typeof t === "string" && t.trim()) limpio[k] = t.trim();
+      try {
+        await guardarConfig({ sugerencias_contra: limpio });
+        aviso("Sugerencias guardadas");
+      } catch (e) {
+        errorEn(f, mensajeDeError(e));
+      }
+    });
+  }
+
+  /* ── Usuarios (solo administrador) ── */
+  function claveTemporal(): string {
+    const letras = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const r = crypto.getRandomValues(new Uint32Array(12));
+    return Array.from(r, (n) => letras[n % letras.length]).join("");
+  }
+
+  function mostrarClave(nombre: string, email: string, clave: string) {
+    abrirModal({
+      titulo: "Datos para entrar",
+      ancho: "chico",
+      cuerpo: `<p style="margin-top:0">Pasale estos datos a <b>${esc(nombre)}</b>. La clave se muestra una sola vez; al entrar, el sistema le pide que la cambie.</p>
+        <div class="mensaje">Entrá en ${esc(location.origin)}/login/\nUsuario: ${esc(email)}\nClave: ${esc(clave)}</div>
+        <div class="caja-botones"><button class="btn btn-sm" type="button" data-copiar>Copiar</button></div>`,
+      alAbrir: (f) =>
+        f.querySelector("[data-copiar]")?.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(`Entrá en ${location.origin}/login/\nUsuario: ${email}\nClave: ${clave}`);
+            aviso("Copiado");
+          } catch {
+            aviso("Seleccionalo a mano para copiarlo.", "error");
+          }
+        }),
+    });
+  }
+
+  function opcionesRol(actual: string): string {
+    return (Object.keys(NOMBRE_ROL) as Rol[]).map((r) => `<option value="${r}" ${r === actual ? "selected" : ""}>${esc(NOMBRE_ROL[r])}</option>`).join("");
+  }
+
+  function modalUsuario(u?: Usuario) {
+    const yo = usuarioActual()!;
+    const soyYo = u?.id === yo.id;
+    abrirModal({
+      titulo: u ? u.nombre : "Nueva persona",
+      cuerpo: `<div class="form-grid">
+        ${campo("Nombre y apellido", `<input name="nombre" required minlength="2" maxlength="120" value="${esc(u?.nombre ?? "")}"/>`)}
+        ${campo("Correo (para entrar)", `<input type="email" name="email" required maxlength="150" value="${esc(u?.email ?? "")}" ${u ? "disabled" : ""}/>`, u ? "El correo no se cambia." : "")}
+        ${campo("Teléfono", `<input type="tel" name="telefono" maxlength="40" value="${esc(u?.telefono ?? "")}"/>`)}
+        ${campo("Qué puede hacer", `<select name="rol" required ${soyYo ? "disabled" : ""}>${opcionesRol(u?.rol ?? "equipo")}</select>`, "", false)}
+      </div>
+      <p class="nota" data-ayuda-rol></p>
+      ${soyYo ? `<p class="nota">No podés cambiar tu propio rol ni darte de baja.</p>` : `<label class="chk"><input type="checkbox" name="activo" data-bool ${!u || u.activo ? "checked" : ""}/> Puede entrar (destildalo para darle de baja)</label>`}
+      ${u && !soyYo ? `<label class="chk"><input type="checkbox" name="nueva_clave" data-bool/> Darle una clave nueva (por si se la olvidó)</label>` : ""}`,
+      alAbrir: (f) => {
+        const s = f.elements.namedItem("rol") as HTMLSelectElement;
+        const ayuda = f.querySelector("[data-ayuda-rol]")!;
+        const pintar = () => (ayuda.textContent = AYUDA_ROL[s.value as Rol] ?? "");
+        s.addEventListener("change", pintar);
+        pintar();
+      },
+      alGuardar: async (f) => {
+        const v = valores(f);
+        const datos: Record<string, unknown> = { nombre: v.nombre, telefono: v.telefono };
+        if (!soyYo) {
+          datos.rol = v.rol;
+          datos.activo = v.activo;
+        }
+        let clave = "";
+        if (!u || v.nueva_clave) {
+          clave = claveTemporal();
+          datos.password = clave;
+          datos.passwordConfirm = clave;
+          datos.debe_cambiar_clave = true;
+        }
+        if (u) await pb.collection("usuarios").update(u.id, datos);
+        else await pb.collection("usuarios").create({ ...datos, email: v.email, emailVisibility: true, verified: true });
+        refrescar();
+        await usuarios();
+        if (clave) setTimeout(() => mostrarClave(String(v.nombre), u?.email ?? String(v.email), clave), 50);
+        else aviso("Guardado");
+      },
+    });
+  }
+
+  async function usuarios() {
+    const lista = await pb.collection("usuarios").getFullList<Usuario>({ sort: "-activo,nombre", requestKey: "usuarios" });
+    const ver = $<HTMLInputElement>("ver-inactivos").checked;
+    const filas = lista.filter((u) => ver || u.activo);
+    $("lista-usuarios").innerHTML =
+      filas
+        .map(
+          (u) => `<button type="button" class="fila" data-id="${esc(u.id)}" style="width:100%;text-align:left;background:none;border:0;cursor:pointer">
+            <span class="avatar" style="background:${colorDe(u.id)}">${esc(iniciales(u.nombre))}</span>
+            <span class="txt"><b>${esc(u.nombre)}</b><span>${esc(u.email)}${u.telefono ? " · " + esc(u.telefono) : ""}</span></span>
+            <span class="lado"><span class="pill ${u.activo ? "info" : "neutral"}">${esc(u.activo ? NOMBRE_ROL[u.rol] : "De baja")}</span>${
+              u.debe_cambiar_clave && u.activo ? `<span class="nota" style="margin:0">Todavía no cambió la clave</span>` : ""
+            }</span></button>`,
+        )
+        .join("") || `<div class="panel-vacio">No hay personas.</div>`;
+    $("lista-usuarios")
+      .querySelectorAll<HTMLButtonElement>("[data-id]")
+      .forEach((b) => b.addEventListener("click", () => modalUsuario(lista.find((u) => u.id === b.dataset.id))));
+  }
+
+  async function iniciar() {
+    if (!esDireccion()) {
+      $("sin-permiso").classList.remove("hidden");
+      return;
+    }
+    $("todo").classList.remove("hidden");
+    aplicarPermisos($("todo"));
+    pestañas();
+    cfg = await pb.collection("esp_config").getFirstListItem<Config>("", { requestKey: "cfg" });
+    parametros();
+    feriadosPantalla();
+    sugerencias();
+    formulario();
+    if (esAdmin()) {
+      $("ver-inactivos").addEventListener("change", usuarios);
+      $("nuevo-usuario").addEventListener("click", () => modalUsuario());
+      await usuarios();
+    }
+  }
+
+  if (requiereSesion()) iniciar().catch((e) => aviso(mensajeDeError(e), "error"));
+</script>

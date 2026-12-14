@@ -1,0 +1,141 @@
+---
+/**
+ * Formulario público de pedido de espacios. Sin sesión: lo usa cualquier
+ * institución con el enlace o el QR.
+ */
+import PublicLayout from "../../layouts/PublicLayout.astro";
+---
+
+<PublicLayout titulo="Pedí un espacio">
+  <div id="cargando" class="vacio">Cargando…</div>
+
+  <section id="zonaFormulario" class="hidden">
+    <p class="pub-intro" id="intro"></p>
+    <form id="formPedido" novalidate>
+      <div id="campos"></div>
+      <div class="login-error hidden" id="errorPedido" role="alert"></div>
+      <div class="pub-enviar">
+        <button class="btn btn-primary" type="submit" id="botonEnviar">Mandar el pedido</button>
+        <small>Mandarlo no confirma el espacio: el equipo lo evalúa y te responde.</small>
+      </div>
+    </form>
+  </section>
+
+  <section id="zonaListo" class="hidden" aria-live="polite"></section>
+  <section id="zonaError" class="hidden"></section>
+</PublicLayout>
+
+<script>
+  import { pb } from "../../lib/pocketbase";
+  import { esc, mensajeDeError, fecha, campoInvalido } from "../../lib/ui";
+  import { htmlFormulario, activarFormulario, cuerpoDelFormulario, type DatosFormulario } from "../../lib/formularioPedido";
+  import { enlaceSeguimiento } from "../../lib/mensajes";
+
+  type Publico = DatosFormulario & {
+    organismo: string;
+    dias_habiles_respuesta: number;
+    contacto_telefono?: string;
+    contacto_email?: string;
+  };
+
+  const $ = (id: string) => document.getElementById(id)!;
+  const form = $("formPedido") as HTMLFormElement;
+  const boton = $("botonEnviar") as HTMLButtonElement;
+  const cajaError = $("errorPedido");
+
+  function contacto(d: Publico): string {
+    const partes = [d.contacto_telefono, d.contacto_email].filter(Boolean).map((x) => esc(x));
+    return partes.length ? ` Consultas: ${partes.join(" · ")}.` : "";
+  }
+
+  async function iniciar() {
+    let d: Publico;
+    try {
+      d = await pb.send<Publico>("/api/espacios/publico", { method: "GET" });
+    } catch (e) {
+      $("cargando").classList.add("hidden");
+      $("zonaError").innerHTML = `<div class="card pad"><b>No pudimos abrir el formulario.</b><p class="nota">${esc(mensajeDeError(e))} Probá de nuevo en un rato.</p></div>`;
+      $("zonaError").classList.remove("hidden");
+      return;
+    }
+    $("cargando").classList.add("hidden");
+    if (!d.espacios.length) {
+      $("zonaError").innerHTML = `<div class="card pad"><b>Por ahora no hay espacios para pedir por acá.</b><p class="nota">${contacto(d) || "Comunicate con la Secretaría."}</p></div>`;
+      $("zonaError").classList.remove("hidden");
+      return;
+    }
+    $("intro").innerHTML =
+      `Completá el formulario y la ${esc(d.organismo)} lo evalúa. Te respondemos dentro de ${d.dias_habiles_respuesta} días hábiles. ` +
+      `Pedilo con al menos <b>${d.dias_anticipacion} días</b> de anticipación.${contacto(d)}`;
+    $("campos").innerHTML = htmlFormulario(d, "publico");
+    activarFormulario(form, d, "publico");
+    $("zonaFormulario").classList.remove("hidden");
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    cajaError.classList.add("hidden");
+    if (!form.checkValidity()) {
+      const mal = campoInvalido(form);
+      cajaError.textContent = mal.texto;
+      cajaError.classList.remove("hidden");
+      mal.campo?.focus();
+      return;
+    }
+    boton.disabled = true;
+    boton.textContent = "Mandando…";
+    try {
+      const r = await pb.send<{
+        numero: number;
+        codigo: string;
+        responder_antes: string;
+        disponibilidad: string;
+        poca_anticipacion: boolean;
+        dias_anticipacion: number;
+      }>("/api/espacios/pedidos", { method: "POST", body: cuerpoDelFormulario(form) });
+      const link = enlaceSeguimiento(location.origin, r.codigo);
+      $("zonaFormulario").classList.add("hidden");
+      $("zonaListo").innerHTML = `
+        <div class="card pad">
+          <h2 style="margin:0 0 6px">Recibimos tu pedido N° ${r.numero}</h2>
+          <p class="nota">Te respondemos antes del <b>${esc(fecha(r.responder_antes))}</b>. Te vamos a escribir al teléfono que dejaste.</p>
+          ${
+            r.poca_anticipacion
+              ? `<div class="disp warn"><p>Lo pediste con menos de ${r.dias_anticipacion} días de anticipación: puede que no lleguemos a evaluarlo a tiempo.</p></div>`
+              : ""
+          }
+          ${
+            r.disponibilidad === "condicionada"
+              ? `<div class="disp warn"><p>En ese horario ya había otras actividades: el equipo va a ver si se puede.</p></div>`
+              : ""
+          }
+          <div class="sub-titulo">Guardá este enlace para ver cómo va:</div>
+          <div class="copiar"><code id="enlace">${esc(link)}</code><button class="btn btn-sm" type="button" id="copiar">Copiar</button></div>
+          <div class="caja-botones" style="margin-top:16px">
+            <a class="btn btn-primary" href="${esc(link)}">Ver mi pedido</a>
+            <a class="btn btn-ghost" href="/pedir/">Hacer otro pedido</a>
+          </div>
+        </div>`;
+      $("zonaListo").classList.remove("hidden");
+      $("copiar").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(link);
+          $("copiar").textContent = "Copiado";
+        } catch {
+          $("copiar").textContent = "Copialo a mano";
+        }
+      });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err) {
+      const estado = (err as { status?: number })?.status;
+      cajaError.textContent =
+        estado === 429 ? "Mandaste varios pedidos seguidos. Esperá unos minutos y probá de nuevo." : mensajeDeError(err);
+      cajaError.classList.remove("hidden");
+      cajaError.scrollIntoView({ block: "center", behavior: "smooth" });
+      boton.disabled = false;
+      boton.textContent = "Mandar el pedido";
+    }
+  });
+
+  iniciar();
+</script>

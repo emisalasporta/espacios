@@ -1,0 +1,124 @@
+---
+/**
+ * Clubes, escuelas, ligas y demás que piden espacios. Se crean solas cuando
+ * llega un pedido nuevo; acá se corrigen y se unen los datos de contacto.
+ */
+import AppLayout from "../../layouts/AppLayout.astro";
+---
+
+<AppLayout titulo="Instituciones" subtitulo="Quiénes piden los espacios">
+  <div class="toolbar">
+    <label class="field" style="flex:1;min-width:200px"><input type="search" id="buscar" placeholder="Buscar por nombre, contacto o teléfono" /></label>
+    <label class="field"><select id="tipo"><option value="">Todos los tipos</option></select></label>
+    <button class="btn btn-primary" type="button" id="nueva" data-solo="gestion">Nueva institución</button>
+  </div>
+  <div class="card"><div class="filas" id="lista"><div class="vacio">Cargando…</div></div></div>
+  <div style="text-align:center;margin-top:12px"><button class="btn btn-ghost hidden" id="mas" type="button">Ver más</button></div>
+</AppLayout>
+
+<script>
+  import { pb, type Institucion, type Pedido } from "../../lib/pocketbase";
+  import { requiereSesion, puedeGestionar, esDireccion } from "../../lib/auth";
+  import { aviso, esc, enlace, fecha, mensajeDeError } from "../../lib/ui";
+  import { TIPOS_INSTITUCION, nombreDe, opciones, pillEstado } from "../../lib/catalogos";
+  import { abrirModal, campo, valores } from "../../lib/modal";
+
+  const lista = document.getElementById("lista")!;
+  const buscar = document.getElementById("buscar") as HTMLInputElement;
+  const tipo = document.getElementById("tipo") as HTMLSelectElement;
+  const mas = document.getElementById("mas") as HTMLButtonElement;
+  let pagina = 1;
+  let cargadas: Institucion[] = [];
+
+  tipo.innerHTML += opciones(TIPOS_INSTITUCION);
+
+  async function abrir(i?: Institucion) {
+    let historia = "";
+    if (i) {
+      const peds = await pb.collection("esp_pedidos").getList<Pedido>(1, 8, { filter: pb.filter("institucion = {:i}", { i: i.id }), sort: "-fecha_desde", requestKey: null });
+      historia = peds.items.length
+        ? `<div class="sub-titulo">Últimos pedidos (${peds.totalItems})</div><div class="filas">${peds.items
+            .map((p) => `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}"><span class="txt"><b>N° ${p.numero} · ${esc(p.titulo)}</b><span>${esc(fecha(p.fecha_desde))}</span></span><span class="lado">${pillEstado(p.estado)}</span></a>`)
+            .join("")}</div>`
+        : `<p class="nota">Todavía no tiene pedidos.</p>`;
+    }
+    const g = puedeGestionar();
+    abrirModal({
+      titulo: i ? i.nombre : "Nueva institución",
+      soloLectura: !g,
+      cuerpo: `<div class="form-grid">
+        ${campo("Nombre", `<input name="nombre" required minlength="2" maxlength="150" value="${esc(i?.nombre ?? "")}" ${g ? "" : "disabled"}/>`, "", true)}
+        ${campo("Tipo", `<select name="tipo" ${g ? "" : "disabled"}>${opciones(TIPOS_INSTITUCION, i?.tipo ?? "", "Elegí")}</select>`)}
+        ${campo("Contacto", `<input name="contacto_nombre" maxlength="120" value="${esc(i?.contacto_nombre ?? "")}" ${g ? "" : "disabled"}/>`)}
+        ${campo("Teléfono", `<input type="tel" name="telefono" maxlength="40" value="${esc(i?.telefono ?? "")}" ${g ? "" : "disabled"}/>`)}
+        ${campo("Correo", `<input type="email" name="email" maxlength="150" value="${esc(i?.email ?? "")}" ${g ? "" : "disabled"}/>`)}
+        ${campo("Notas internas", `<textarea name="notas" rows="2" maxlength="1000" ${g ? "" : "disabled"}>${esc(i?.notas ?? "")}</textarea>`, "", true)}
+      </div>${historia}`,
+      alGuardar: g
+        ? async (f) => {
+            const v = valores(f);
+            if (i) await pb.collection("esp_instituciones").update(i.id, v);
+            else await pb.collection("esp_instituciones").create(v);
+            aviso("Institución guardada");
+            await cargar(true);
+          }
+        : undefined,
+      alBorrar:
+        i && esDireccion()
+          ? async () => {
+              await pb.collection("esp_instituciones").delete(i.id);
+              aviso("Institución eliminada");
+              await cargar(true);
+            }
+          : undefined,
+      textoBorrar: "Eliminar",
+      confirmarBorrar: "¿Eliminar esta institución? Solo se puede si no tiene pedidos.",
+    });
+  }
+
+  async function cargar(desdeCero: boolean) {
+    if (desdeCero) {
+      pagina = 1;
+      cargadas = [];
+    }
+    const partes: string[] = [];
+    const q = buscar.value.trim();
+    if (q) partes.push(pb.filter("(nombre ~ {:q} || contacto_nombre ~ {:q} || telefono ~ {:q} || email ~ {:q})", { q }));
+    if (tipo.value) partes.push(pb.filter("tipo = {:t}", { t: tipo.value }));
+    try {
+      const r = await pb.collection("esp_instituciones").getList<Institucion>(pagina, 50, { filter: partes.join(" && "), sort: "nombre", requestKey: "inst" });
+      cargadas = cargadas.concat(r.items);
+      mas.classList.toggle("hidden", pagina >= r.totalPages);
+      lista.innerHTML = cargadas.length
+        ? cargadas
+            .map(
+              (i) => `<button type="button" class="fila" data-id="${esc(i.id)}" style="width:100%;text-align:left;background:none;border:0;cursor:pointer">
+                <span class="txt"><b>${esc(i.nombre)}</b><span>${esc([i.contacto_nombre, i.telefono, i.email].filter(Boolean).join(" · ") || "Sin contacto cargado")}</span></span>
+                <span class="lado">${i.tipo ? `<span class="pill neutral">${esc(nombreDe(TIPOS_INSTITUCION, i.tipo))}</span>` : ""}</span></button>`,
+            )
+            .join("")
+        : `<div class="vacio">${q || tipo.value ? "No hay instituciones con ese filtro." : "Todavía no hay instituciones. Se crean solas cuando llega un pedido."}</div>`;
+      lista.querySelectorAll<HTMLButtonElement>("[data-id]").forEach((b) =>
+        b.addEventListener("click", () => abrir(cargadas.find((i) => i.id === b.dataset.id)).catch((e) => aviso(mensajeDeError(e), "error"))),
+      );
+    } catch (e) {
+      if ((e as { isAbort?: boolean })?.isAbort) return;
+      lista.innerHTML = `<div class="vacio">No se pudo cargar: ${esc(mensajeDeError(e))}</div>`;
+    }
+  }
+
+  if (requiereSesion()) {
+    let espera: ReturnType<typeof setTimeout>;
+    buscar.addEventListener("input", () => {
+      clearTimeout(espera);
+      espera = setTimeout(() => cargar(true), 300);
+    });
+    tipo.addEventListener("change", () => cargar(true));
+    mas.addEventListener("click", () => {
+      pagina++;
+      cargar(false);
+    });
+    document.getElementById("nueva")?.addEventListener("click", () => abrir());
+    cargar(true);
+  }
+</script>

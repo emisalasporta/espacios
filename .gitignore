@@ -1,0 +1,10 @@
+node_modules/
+web/node_modules/
+web/dist/
+web/.astro/
+pb_data/
+pocketbase
+*.zip
+.env
+.env.*
+.DS_Store

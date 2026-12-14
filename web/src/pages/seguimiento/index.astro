@@ -1,0 +1,125 @@
+---
+/**
+ * Seguimiento público de un pedido. Se entra con el enlace que se le dio a la
+ * institución (lleva un código largo imposible de adivinar). Muestra solo lo
+ * que le sirve a la institución: nada interno.
+ */
+import PublicLayout from "../../layouts/PublicLayout.astro";
+---
+
+<PublicLayout titulo="Tu pedido">
+  <div id="zona"><div class="vacio">Buscando tu pedido…</div></div>
+</PublicLayout>
+
+<script>
+  import { pb } from "../../lib/pocketbase";
+  import { esc, mensajeDeError, fecha } from "../../lib/ui";
+  import { cuando } from "../../lib/mensajes";
+
+  type Seguimiento = {
+    numero: number;
+    titulo: string;
+    institucion: string;
+    espacio: string;
+    sede: string;
+    fecha_desde: string;
+    fecha_hasta: string;
+    hora_inicio: string;
+    hora_fin: string;
+    estado: "recibido" | "evaluacion" | "viable" | "aprobado" | "inviable" | "cancelado";
+    estado_texto: string;
+    responder_antes?: string;
+    organismo: string;
+    contacto_telefono?: string;
+    contacto_email?: string;
+    contraprestacion?: string;
+    convenio_firmado?: boolean;
+    convenio_vence?: string;
+    lugar_convenio?: string;
+    entrega_vence?: string;
+    motivo?: string;
+    alternativa?: string;
+  };
+
+  const zona = document.getElementById("zona")!;
+  const codigo = new URLSearchParams(location.search).get("c") ?? "";
+
+  const PASOS = [
+    { clave: "recibido", texto: "Recibido" },
+    { clave: "evaluacion", texto: "En evaluación" },
+    { clave: "viable", texto: "Viable" },
+    { clave: "aprobado", texto: "Aprobado" },
+  ];
+
+  function pasos(estado: Seguimiento["estado"]): string {
+    const cerradoMal = estado === "inviable" || estado === "cancelado";
+    const actual = cerradoMal ? 1 : PASOS.findIndex((p) => p.clave === estado);
+    return `<div class="pasos">${PASOS.map((p, i) => {
+      if (cerradoMal && i === 1) return `<div class="mal">${estado === "inviable" ? "No se puede" : "Cancelado"}</div>`;
+      if (cerradoMal && i > 1) return `<div>${p.texto}</div>`;
+      const clase = i < actual || (i === actual && estado === "aprobado") ? "hecho" : i === actual ? "actual" : "";
+      return `<div class="${clase}">${p.texto}</div>`;
+    }).join("")}</div>`;
+  }
+
+  function dato(nombre: string, valor: string): string {
+    return valor ? `<div><dt>${esc(nombre)}</dt><dd>${valor}</dd></div>` : "";
+  }
+
+  async function iniciar() {
+    if (!codigo) {
+      zona.innerHTML = `<div class="card pad"><b>Falta el código del pedido.</b><p class="nota">Abrí el enlace completo que te dieron al mandar el pedido.</p></div>`;
+      return;
+    }
+    let s: Seguimiento;
+    try {
+      s = await pb.send<Seguimiento>(`/api/espacios/seguimiento/${encodeURIComponent(codigo)}`, { method: "GET" });
+    } catch (e) {
+      const no = (e as { status?: number })?.status === 404;
+      zona.innerHTML = `<div class="card pad"><b>${no ? "No encontramos ese pedido." : "No pudimos buscar tu pedido."}</b><p class="nota">${
+        no ? "Revisá que el enlace esté completo." : esc(mensajeDeError(e)) + " Probá de nuevo en un rato."
+      }</p></div>`;
+      return;
+    }
+
+    const lugar = s.sede ? `${esc(s.espacio)} · ${esc(s.sede)}` : esc(s.espacio);
+    let pendiente = "";
+    if (s.estado === "viable" || s.estado === "aprobado") {
+      if (s.contraprestacion) {
+        pendiente += `<div class="caja"><h3>Lo que se pide a cambio</h3><p style="margin:0">${esc(s.contraprestacion)}</p>${
+          s.entrega_vence ? `<p class="nota">Se entrega hasta el <b>${esc(fecha(s.entrega_vence))}</b>.</p>` : ""
+        }</div>`;
+        if (!s.convenio_firmado) {
+          pendiente += `<div class="disp warn"><b>Falta firmar el convenio</b><p>${
+            s.convenio_vence ? `Hay tiempo hasta el <b>${esc(fecha(s.convenio_vence))}</b>.` : ""
+          }${s.lugar_convenio ? ` Se firma en ${esc(s.lugar_convenio)}.` : ""} Sin el convenio firmado el pedido no se confirma.</p></div>`;
+        }
+      }
+    }
+    let respuesta = "";
+    if (s.estado === "inviable" || s.estado === "cancelado") {
+      respuesta = `<div class="caja">${s.motivo ? `<h3>Motivo</h3><p style="margin:0">${esc(s.motivo)}</p>` : ""}${
+        s.alternativa ? `<p class="nota"><b>Te proponemos:</b> ${esc(s.alternativa)}</p>` : ""
+      }<div class="caja-botones"><a class="btn" href="/pedir/">Hacer otro pedido</a></div></div>`;
+    }
+    const contacto = [s.contacto_telefono, s.contacto_email].filter(Boolean).map((x) => esc(x)).join(" · ");
+
+    zona.innerHTML = `
+      <div class="card pad">
+        <div class="eyebrow">Pedido N° ${s.numero}</div>
+        <h2 style="margin:4px 0 2px">${esc(s.titulo)}</h2>
+        <div class="nota" style="margin:0">${esc(s.institucion)}</div>
+        ${pasos(s.estado)}
+        <p style="margin:0 0 12px"><b>${esc(s.estado_texto)}</b>${
+          s.responder_antes ? ` Te respondemos antes del ${esc(fecha(s.responder_antes))}.` : ""
+        }</p>
+        <dl class="dl">
+          ${dato("Dónde", lugar)}
+          ${dato("Cuándo", esc(cuando(s)))}
+        </dl>
+      </div>
+      <div style="margin-top:16px">${pendiente}${respuesta}</div>
+      ${contacto ? `<p class="nota" style="text-align:center">¿Dudas? ${esc(s.organismo)}: ${contacto}</p>` : ""}`;
+  }
+  iniciar();
+</script>
