@@ -68,7 +68,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
   }
 
   function dibujarFaltan() {
-    const lugares = selSede.value === "todas" ? ["", ...sedes.map((s) => s.id)] : [selSede.value === "central" ? "" : selSede.value];
+    const lugares = selSede.value === "todas" ? [...sedes.map((s) => s.id), ""] : [selSede.value === "central" ? "" : selSede.value];
     const bloques = lugares
       .map((l) => ({ l, suyas: ordenar(necesidades.filter((n) => (n.sede ?? "") === l && !n.cubierta), l) }))
       .filter((b) => b.suyas.length);

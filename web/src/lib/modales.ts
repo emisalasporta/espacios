@@ -175,7 +175,7 @@ export function modalNecesidad(o: { necesidad?: Necesidad; sedes: Sede[]; sede?:
         ${campo("Prioridad", `<select name="prioridad">${opciones(PRIORIDADES, n?.prioridad || "media")}</select>`)}
         ${campo("Cantidad", `<input type="number" name="cantidad" min="1" step="1" required value="${n?.cantidad || 1}"/>`)}
         ${campo("Valor aproximado de cada uno ($)", `<input type="number" name="valor" min="0" step="1" value="${n?.valor || ""}"/>`, "Sirve para calcular qué pedir.")}
-        ${campo("Detalle", `<input name="detalle" maxlength="500" value="${esc(n?.detalle ?? "")}" placeholder="Medida, marca, dónde va"/>`, "Opcional.", true)}
+        ${campo("Detalle (opcional)", `<input name="detalle" maxlength="500" value="${esc(n?.detalle ?? "")}" placeholder="Medida, marca, dónde va"/>`, "", true)}
       </div>
       <label class="chk"><input type="checkbox" name="inventariable" data-bool ${n?.inventariable ? "checked" : ""}/> Lleva número de inventario</label>
       <div class="form-grid" data-inventario style="margin-top:12px">

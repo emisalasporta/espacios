@@ -57,7 +57,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
 
   function dibujar() {
     if (!sem) return;
-    $("rango").textContent = `${diaCorto(sem.desde)} al ${diaCorto(sem.hasta)}`;
+    $("rango").textContent = `Del ${diaCorto(sem.desde)} al ${diaCorto(sem.hasta)}`;
     $("titulo-impreso").textContent = sem.titulo;
     const orden = Object.keys(DIAS);
     const sedes = sem.sedes.filter((s) => s.espacios);

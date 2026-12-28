@@ -7,7 +7,7 @@
 import AppLayout from "../../layouts/AppLayout.astro";
 ---
 
-<AppLayout titulo="Configuración" subtitulo="Plazos, formulario y personas">
+<AppLayout titulo="Configuración">
   <div id="sin-permiso" class="card pad hidden">Esta sección es solo para la dirección.</div>
   <div id="todo" class="hidden">
     <div class="tabs" role="tablist">
@@ -78,10 +78,12 @@ import AppLayout from "../../layouts/AppLayout.astro";
     </section>
 
     <section class="tabpane hidden" data-pane="comodato">
-      <form id="f-com" class="card pad" style="max-width:860px" novalidate>
+      <form id="f-com" class="card pad" novalidate>
         <div class="disp warn" id="com-aviso" style="margin:0 0 16px"><p>Este modelo lo tiene que revisar el área legal antes de usarlo.</p></div>
-        <label class="field"><span>Texto del comodato</span><textarea name="comodato_texto" rows="22" maxlength="20000"></textarea><small>El primer renglón es el título. Lo que va entre llaves se completa solo.</small></label>
-        <details style="margin-top:10px"><summary>Qué se completa solo</summary><dl class="dl" id="palabras" style="margin-top:8px"></dl></details>
+        <div class="con-ayuda">
+        <label class="field"><span>Texto del comodato</span><textarea name="comodato_texto" rows="22" maxlength="20000"></textarea></label>
+        <div><div class="sub-titulo" style="margin-top:0">Se completa solo</div><p class="nota" style="margin:0 0 8px">Lo que va entre llaves se reemplaza con los datos del pedido. El primer renglón es el título.</p><div id="palabras" class="palabras"></div></div>
+        </div>
         <div class="opciones">
           <label class="chk"><input type="checkbox" name="comodato_revisado" data-bool /> Ya lo revisó el área legal</label>
           <label class="chk"><input type="checkbox" name="comodato_inventariables" data-bool /> Nombrar los bienes con número de inventario</label>
@@ -257,7 +259,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     inventario.checked = !!cfg.comodato_inventariables;
     const pintar = () => $("com-aviso").classList.toggle("hidden", !!cfg.comodato_revisado);
     pintar();
-    $("palabras").innerHTML = Object.entries(PALABRAS).map(([k, v]) => `<div><dt>{${esc(k)}}</dt><dd>${esc(v)}</dd></div>`).join("");
+    $("palabras").innerHTML = Object.entries(PALABRAS).map(([k, v]) => `<div><code>{${esc(k)}}</code> ${esc(v)}</div>`).join("");
     f.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       errorEn(f);

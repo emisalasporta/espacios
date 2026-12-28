@@ -14,12 +14,14 @@ import AppLayout from "../../layouts/AppLayout.astro";
     <label class="field"><select id="sede"><option value="">Todas las sedes</option></select></label>
     <label class="field"><select id="espacio"><option value="">Todos los espacios</option></select></label>
   </div>
-  <div class="opciones" style="margin:0 0 14px">
+  <div class="opciones">
     <label class="chk chico"><input type="checkbox" id="ver-actividades" /> Actividades fijas</label>
     <label class="chk chico" data-solo="pedidos"><input type="checkbox" id="ver-pendientes" /> Pedidos sin decidir</label>
   </div>
+  <div>
   <div class="mes-cabecera"><span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span></div>
   <div class="mes" id="mes"></div>
+  </div>
   <div class="leyenda">
     <span class="l-aprobado">Aprobado</span>
     <span class="l-armado">Armado</span>

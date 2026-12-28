@@ -41,6 +41,16 @@ test("sin sesión, una página interna manda al ingreso", async () => {
   p.cerrar();
 });
 
+test("las páginas no quedan guardadas viejas en el navegador, y lo demás sí", async () => {
+  const p = await fetch(srv.url + "/pedir/");
+  assert.equal(p.headers.get("cache-control"), "no-cache");
+  const js = (await p.text()).match(/\/_astro\/[^"]+\.js/)[0];
+  assert.match((await fetch(srv.url + js)).headers.get("cache-control"), /immutable/);
+  // Si no cambió, no se vuelve a bajar.
+  const otra = await fetch(srv.url + "/pedir/", { headers: { "If-Modified-Since": p.headers.get("last-modified") } });
+  assert.equal(otra.status, 304);
+});
+
 test("todas las páginas internas abren sin errores (vacías)", async () => {
   for (const ruta of ["/", "/pedidos/", "/calendario/", "/espacios/", "/bloqueos/", "/tareas/", "/semana/", "/actividades/", "/necesidades/", "/instituciones/", "/historial/", "/configuracion/", "/pedidos/nuevo/"]) {
     const p = await abrir(srv.url, ruta, admin);

@@ -6,7 +6,6 @@
 * {
   box-sizing: border-box;
 }
-html,
 /* El <b> del navegador viene en 700. Buena parte del sistema dibuja su
    contenido con innerHTML usando <b>, asi que ese 700 se colaba por todos
    lados por debajo del CSS. 600 sigue leyendose como negrita, pero acompaña
@@ -68,7 +67,9 @@ a {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 20px 14px;
+  padding: 18px 14px 14px;
+  overflow-y: auto;
+  scrollbar-width: none;
   position: sticky;
   top: 0;
   height: 100vh;
@@ -113,13 +114,13 @@ a {
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.4);
-  padding: 14px 12px 6px;
+  padding: 11px 12px 4px;
 }
 .nav a {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 9px 12px;
+  padding: 7px 12px;
   border-radius: var(--r-sm);
   color: rgba(255, 255, 255, 0.72);
   font-size: 0.9rem;

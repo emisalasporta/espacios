@@ -124,6 +124,10 @@ export function cajaDisponibilidad(d: Disponibilidad, modo: Modo): string {
 }
 
 function campo(etiqueta: string, control: string, ayuda = "", ancho = ""): string {
+  if (ayuda.startsWith("Opcional.")) {
+    etiqueta += ` <span class="opcional">(opcional)</span>`;
+    ayuda = ayuda.slice(9).trim();
+  }
   return `<label class="field${ancho ? " " + ancho : ""}"><span>${etiqueta}</span>${control}${ayuda ? `<small>${ayuda}</small>` : ""}</label>`;
 }
 

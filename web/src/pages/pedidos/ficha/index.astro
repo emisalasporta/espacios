@@ -101,7 +101,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
         ancho: "chico",
         cuerpo: `<p class="nota" style="margin-top:0">A la institución no se le escribe nada: se la llama por teléfono. Lo que anotes acá lo ve solo el equipo.</p>
           ${campo("Motivo", `<textarea name="motivo" rows="3" maxlength="1000" required minlength="3">${esc(p.motivo ?? "")}</textarea>`)}
-          ${campo("Qué se le puede ofrecer", `<input name="alternativa" maxlength="500" value="${esc(p.alternativa ?? "")}" placeholder="Ej.: otro día u otro espacio" />`, "Opcional.")}
+          ${campo("Qué se le puede ofrecer (opcional)", `<input name="alternativa" maxlength="500" value="${esc(p.alternativa ?? "")}" placeholder="Ej.: otro día u otro espacio" />`)}
           <label class="chk"><input type="checkbox" name="se_bajo" data-bool ${p.se_bajo ? "checked" : ""}/> Se bajó la institución (no hace falta llamar)</label>`,
         alGuardar: async (f) => {
           const v = valores(f);
@@ -134,7 +134,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     };
     const CLASE: Partial<Record<EstadoPedido, string>> = { aprobado: "btn-primary", completado: "btn-primary", inviable: "btn-danger" };
     const principal = a === "evaluacion" && p.estado === "pendiente";
-    return `<button class="btn btn-sm ${reabre ? "btn-ghost" : principal ? "btn-ghost" : (CLASE[a] ?? "btn-ghost")}" type="button" data-decidir="${a}">${esc(reabre ? "Reabrir" : (NOMBRE[a] ?? a))}</button>`;
+    return `<button class="btn btn-sm ${reabre ? "btn-ghost" : principal ? "btn-ghost" : (CLASE[a] ?? "btn-ghost")}" type="button" data-decidir="${a}">${esc(reabre ? (p.estado === "aprobado" ? "Volver a evaluar" : "Reabrir") : (NOMBRE[a] ?? a))}</button>`;
   }
 
   function quePasa(): string {
@@ -711,7 +711,6 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     zona.innerHTML = `
       <div class="ficha-cab">
         <div>
-          <div class="eyebrow">${cod}</div>
           <h2>${esc(p.titulo)} ${pillEstado(p.estado)}</h2>
           <div class="meta">${esc(p.institucion_nombre)} · ${esc(nombreEspacio(espacios, p.espacio))} · ${esc(cuando(p))}</div>
         </div>

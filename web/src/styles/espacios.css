@@ -125,6 +125,9 @@ fieldset.bloque > .field {
 .disp p {
   margin: 4px 0 0;
 }
+.disp > p:first-child {
+  margin-top: 0;
+}
 .disp.good { border-left-color: var(--good); background: var(--good-bg); }
 .disp.warn { border-left-color: var(--warn); background: var(--warn-bg); }
 .disp.bad { border-left-color: var(--bad); background: var(--bad-bg); }
@@ -239,7 +242,7 @@ fieldset.bloque > .field {
 /* ---- Inicio: paneles que se pueden esconder ---- */
 .paneles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
   gap: var(--esp-3);
   align-items: start;
 }
@@ -414,8 +417,7 @@ a.fila:hover {
   padding: 10px 12px;
   font-size: var(--txt-sm);
   line-height: 1.5;
-  max-height: 260px;
-  overflow: auto;
+  overflow-wrap: anywhere;
 }
 .nota {
   font-size: var(--txt-sm);
@@ -623,6 +625,60 @@ a.fila:hover {
   width: 22px;
   height: 22px;
   font-size: 0.6rem;
+}
+
+/* ---- Separaciones ---- */
+/* La página ya separa sus partes: la barra de arriba no suma su propio margen. */
+.content > .toolbar,
+.pagina > .toolbar {
+  margin-bottom: 0;
+}
+.content > .opciones {
+  margin: -8px 0 0;
+}
+.content > #preparar:empty,
+.content > .hidden {
+  display: none;
+}
+.preparar {
+  margin-bottom: 0;
+}
+.modal-body .nota + .chk,
+.modal-body .nota + .form-grid,
+.modal-body .nota + .field {
+  margin-top: 14px;
+}
+.modal-body .elegibles ~ .form-grid {
+  margin-top: 14px;
+}
+.renglon:has(+ .sub-titulo) {
+  border-bottom: 0;
+}
+.opcional {
+  font-weight: 400;
+  color: var(--faint);
+}
+.con-ayuda {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 0 var(--esp-5);
+}
+.con-ayuda > div:last-child {
+  font-size: var(--txt-sm);
+}
+.palabras {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+}
+.palabras code {
+  color: var(--ink);
+  font-size: 0.94em;
+}
+@media (max-width: 1000px) {
+  .con-ayuda {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ---- Botones y opciones ---- */
