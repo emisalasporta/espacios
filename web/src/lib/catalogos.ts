@@ -3,32 +3,42 @@
  * mismas que guarda el servidor (pb_migrations y pb_hooks/lib_pedidos.js):
  * si se agrega una opción allá, se agrega acá.
  */
-import type { EstadoPedido } from "./pocketbase";
+import type { EstadoPedido, OpcionNecesidad } from "./pocketbase";
 
 type Tono = "good" | "warn" | "bad" | "info" | "neutral";
 
 export const ESTADOS: Record<EstadoPedido, { nombre: string; tono: Tono; ayuda: string }> = {
   pendiente: { nombre: "Pendiente", tono: "warn", ayuda: "Llegó y nadie lo empezó a mirar." },
   evaluacion: { nombre: "En evaluación", tono: "info", ayuda: "Alguien del equipo lo está mirando." },
-  viable: { nombre: "Viable, falta convenio", tono: "info", ayuda: "Se puede hacer; falta que la institución firme el convenio." },
-  aprobado: { nombre: "Aprobado", tono: "good", ayuda: "Confirmado. Entra en el calendario de todos." },
-  inviable: { nombre: "No se puede", tono: "bad", ayuda: "Se le respondió que no, con el motivo." },
-  cancelado: { nombre: "Cancelado", tono: "neutral", ayuda: "Lo cancelaron después de pedirlo." },
+  aprobado: { nombre: "Aprobado", tono: "good", ayuda: "Confirmado. Está en el calendario de todos." },
+  en_proceso: { nombre: "En proceso", tono: "good", ayuda: "El evento está pasando ahora." },
+  finalizado: { nombre: "Finalizado", tono: "warn", ayuda: "El evento ya fue. Falta cerrar lo que quedó pendiente." },
+  completado: { nombre: "Completado", tono: "neutral", ayuda: "Cumplieron con todo." },
+  inviable: { nombre: "Inviable", tono: "bad", ayuda: "No se hace." },
 };
 
-export const ORDEN_ESTADOS: EstadoPedido[] = ["pendiente", "evaluacion", "viable", "aprobado", "inviable", "cancelado"];
+export const ORDEN_ESTADOS: EstadoPedido[] = ["pendiente", "evaluacion", "aprobado", "en_proceso", "finalizado", "completado", "inviable"];
 
 /** Mismos pasos que el servidor (PASOS en lib_pedidos.js). */
 export const PASOS: Record<EstadoPedido, EstadoPedido[]> = {
-  pendiente: ["evaluacion", "viable", "aprobado", "inviable", "cancelado"],
-  evaluacion: ["pendiente", "viable", "aprobado", "inviable", "cancelado"],
-  viable: ["evaluacion", "aprobado", "inviable", "cancelado"],
-  aprobado: ["evaluacion", "cancelado"],
+  pendiente: ["evaluacion", "aprobado", "inviable"],
+  evaluacion: ["pendiente", "aprobado", "inviable"],
+  aprobado: ["evaluacion", "inviable"],
+  en_proceso: ["inviable"],
+  finalizado: ["completado"],
+  completado: ["finalizado"],
   inviable: ["evaluacion"],
-  cancelado: ["evaluacion"],
 };
-export const CERRADOS: EstadoPedido[] = ["aprobado", "inviable", "cancelado"];
-export const DECISIONES: EstadoPedido[] = ["viable", "aprobado", "inviable", "cancelado"];
+/** Pasos que son "reabrir": solo la dirección. */
+export const REABRIR: Partial<Record<EstadoPedido, EstadoPedido>> = { aprobado: "evaluacion", inviable: "evaluacion", completado: "finalizado" };
+/** El evento está confirmado (o ya se hizo). */
+export const CONFIRMADOS: EstadoPedido[] = ["aprobado", "en_proceso", "finalizado", "completado"];
+export const porDecidir = (e: EstadoPedido) => e === "pendiente" || e === "evaluacion";
+
+/** «E-012»: el código corto con el que se nombra y se busca un pedido. */
+export function codigoCorto(numero: number | undefined): string {
+  return "E-" + String(numero ?? 0).padStart(3, "0");
+}
 
 export const TIPOS_INSTITUCION: Record<string, string> = {
   club: "Club",
@@ -38,7 +48,7 @@ export const TIPOS_INSTITUCION: Record<string, string> = {
   estado: "Organismo del Estado",
   municipio: "Municipio",
   organizacion_social: "Organización social o barrial",
-  empresa: "Empresa",
+  empresa: "Empresa u organizador privado",
   particular: "Particular",
   otro: "Otro",
 };
@@ -80,25 +90,19 @@ export const CARACTERISTICAS: Record<string, string> = {
   agua: "Agua potable",
 };
 
-export const NECESIDADES: Record<string, string> = {
-  sillas: "Sillas",
-  mesas: "Mesas",
-  sonido: "Sonido",
-  escenario: "Escenario",
-  electricidad: "Electricidad y enchufes",
-  pantalla: "Pantalla o proyector",
-  iluminacion: "Iluminación",
-  vestuarios: "Vestuarios",
-  banos: "Baños habilitados",
-  limpieza: "Limpieza",
-  seguridad: "Seguridad",
-  otro: "Otros pedidos",
-};
+/** Lo que se puede pedir (lo edita la dirección en Configuración). */
+export function catalogoNecesidades(lista: OpcionNecesidad[] | undefined, incluir: string[] = []): Record<string, string> {
+  return Object.fromEntries((lista ?? []).filter((n) => n.activa !== false || incluir.includes(n.clave)).map((n) => [n.clave, n.nombre]));
+}
+
+export const PRIORIDADES: Record<string, string> = { alta: "Alta", media: "Media", baja: "Baja" };
 
 export const AREAS: Record<string, string> = {
   deporte_social: "Deporte social",
+  deporte_adaptado: "Deporte adaptado",
   taller: "Taller",
   escuela_deportiva: "Escuela deportiva",
+  instituto: "Instituto",
   entrenamiento: "Entrenamiento",
   otro: "Otro",
 };
@@ -116,7 +120,7 @@ export const ESTADOS_TAREA: Record<string, { nombre: string; tono: Tono }> = {
 /** Secciones del historial, tal como las guarda el servidor (lib_historial.js). */
 export const SECCIONES: string[] = [
   "Pedidos", "Espacios", "Sedes", "Actividades fijas", "Bloqueos",
-  "Instituciones", "Tareas", "Usuarios", "Configuración",
+  "Instituciones", "Tareas", "Necesidades", "Usuarios", "Configuración",
 ];
 
 /** Nombre de una opción, o la clave tal cual si no está en el catálogo. */
@@ -148,6 +152,16 @@ export function casillas(nombre: string, catalogo: Record<string, string>, elegi
         } /> ${esc(v)}</label>`,
     )
     .join("");
+}
+
+/** Horas de media en media, de 6 de la mañana a medianoche. */
+export function opcionesHora(elegida = "", conVacio = "Elegí…"): string {
+  const horas: string[] = [];
+  for (let m = 6 * 60; m < 24 * 60; m += 30) horas.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+  horas.push("23:59");
+  if (elegida && !horas.includes(elegida)) horas.push(elegida);
+  horas.sort();
+  return `<option value="">${conVacio}</option>` + horas.map((h) => `<option value="${h}"${h === elegida ? " selected" : ""}>${h}</option>`).join("");
 }
 
 export function pillEstado(estado: EstadoPedido): string {

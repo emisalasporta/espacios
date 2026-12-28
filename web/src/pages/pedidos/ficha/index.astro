@@ -1,10 +1,10 @@
 ---
 /**
  * Ficha de un pedido: todo lo que hay que hacer con él, en orden.
- *   - Qué hay que hacer ahora (decidir, convenio, aprobar).
- *   - Con qué se pisa y a qué talleres hay que avisar.
- *   - El mensaje listo para avisarle a la institución.
- *   - Contraprestación, tareas, notas e historial.
+ *   - Qué hay que hacer ahora (decidir, avisar, cerrar).
+ *   - El control de cumplimiento: comodato, seguro, contraprestación, devolución.
+ *   - Con qué se pisa y a qué profes hay que avisar.
+ *   - Datos, nota en papel, preparación, notas internas e historial.
  */
 import AppLayout from "../../../layouts/AppLayout.astro";
 ---
@@ -15,24 +15,35 @@ import AppLayout from "../../../layouts/AppLayout.astro";
 
 <script>
   import {
-    pb, type Pedido, type Disponibilidad, type Tarea, type LineaHistorial, type Institucion, type EstadoPedido,
+    pb, type Ayuda, type Config, type Disponibilidad, type EstadoPedido, type Institucion, type ItemContra, type LineaHistorial, type Necesidad, type Pedido, type Sede, type Tarea,
   } from "../../../lib/pocketbase";
-  import { requiereSesion, puedeGestionar, esDireccion, usuarioActual, veTodo } from "../../../lib/auth";
+  import { requiereSesion, puedeGestionar, esDireccion, usuarioActual, veTodo, puedeCargar, esResponsable } from "../../../lib/auth";
   import { aviso, esc, enlace, fecha, hoyInput, mensajeDeError, momentoLocal, montoARS } from "../../../lib/ui";
   import {
-    ESTADOS, PASOS, CERRADOS, DECISIONES, NECESIDADES, TIPOS_EVENTO, ESTADOS_TAREA, nombreDe, opciones, casillas, pillEstado,
+    ESTADOS, PASOS, REABRIR, CONFIRMADOS, TIPOS_EVENTO, ESTADOS_TAREA, casillas, catalogoNecesidades, codigoCorto, nombreDe, opciones, opcionesHora, pillEstado, porDecidir,
   } from "../../../lib/catalogos";
-  import { configuracion, listaEspacios, listaUsuarios, nombreEspacio, nombrePersona } from "../../../lib/datos";
-  import {
-    cuando, enlaceCorreo, enlaceSeguimiento, enlaceWhatsApp, mensajeInstitucion, mensajeTaller, recordatorio, type Datos,
-  } from "../../../lib/mensajes";
+  import { configuracion, listaEspacios, listaSedes, listaUsuarios, nombreEspacio, nombrePersona } from "../../../lib/datos";
+  import { cuando, enlaceCorreo, enlaceLlamar, enlaceWhatsApp, mensajeTaller, type Datos } from "../../../lib/mensajes";
+  import { contraDefinida, faltaParaCompletar, textoPlazo, urgenciaDe } from "../../../lib/alertas";
+  import { enPalabras, faltan, itemDe, ordenar, proponer, referencia, totalDe } from "../../../lib/contraprestacion";
   import { abrirModal, campo, confirmar, valores } from "../../../lib/modal";
+  import { modalTarea } from "../../../lib/modales";
 
   const zona = document.getElementById("zona")!;
   const id = new URLSearchParams(location.search).get("id") ?? "";
 
   let p: Pedido;
+  let cfg: Config;
+  let sedes: Sede[] = [];
   let disp: Disponibilidad | null = null;
+  let ayuda: Ayuda | null = null;
+  let tareas: Tarea[] = [];
+  let historial: LineaHistorial[] = [];
+  let usuarios: Awaited<ReturnType<typeof listaUsuarios>> = [];
+  let espacios: Awaited<ReturnType<typeof listaEspacios>> = [];
+  let textosTalleres = new Map<string, string>();
+
+  const fallo = (e: unknown) => aviso(mensajeDeError(e), "error");
 
   async function guardar(cambios: Record<string, unknown>, texto = "Guardado") {
     p = await pb.collection("esp_pedidos").update<Pedido>(p.id, cambios);
@@ -45,6 +56,8 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     return `<div><dt>${esc(nombre)}</dt><dd>${html ? valor : esc(valor)}</dd></div>`;
   }
 
+  const espacioActual = () => espacios.find((x) => x.id === p.espacio);
+
   /* ───────── Decisiones ───────── */
 
   function campoConflicto(): string {
@@ -52,163 +65,365 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     return campo(
       "Por qué va igual",
       `<textarea name="conflicto_motivo" rows="2" maxlength="500" required minlength="3">${esc(p.conflicto_motivo ?? "")}</textarea>`,
-      `Se pisa con ${disp.frenan} ${disp.frenan === 1 ? "cosa" : "cosas"} (otro pedido o un bloqueo). Queda en el historial.`,
+      `Se pisa con ${disp.frenan === 1 ? "otro evento confirmado o un bloqueo" : `${disp.frenan} cosas confirmadas`}. Queda en el historial.`,
       true,
     );
   }
 
-  function camposContra(): string {
-    return `
-      <label class="chk"><input type="checkbox" name="contra_exenta" data-bool ${p.contra_exenta ? "checked" : ""}/> No se pide contraprestación (excepción)</label>
-      <div class="form-grid" data-con-contra style="margin-top:12px">
-        ${campo("Qué se pide a cambio", `<textarea name="contra_detalle" rows="3" maxlength="1000">${esc(p.contra_detalle ?? "")}</textarea>`, "Es lo que va a leer la institución.", true)}
-        ${campo("Valor aproximado ($)", `<input type="number" name="contra_valor" min="0" step="1" value="${p.contra_valor ?? ""}" />`, "Opcional. Para tener una referencia.")}
-        ${campo("Firmar el convenio hasta", `<input type="date" name="convenio_vence" value="${esc(p.convenio_vence ?? "")}" />`, "Si lo dejás vacío se calcula solo.")}
-        ${campo("Entregar la contraprestación hasta", `<input type="date" name="contra_entrega_vence" value="${esc(p.contra_entrega_vence ?? "")}" />`, "Si lo dejás vacío se calcula solo.")}
-      </div>
-      <div class="form-grid hidden" data-sin-contra style="margin-top:12px">
-        ${campo("Motivo de la excepción", `<input name="contra_exenta_motivo" maxlength="500" value="${esc(p.contra_exenta_motivo ?? "")}" />`, "", true)}
-        ${campo("Quién lo decidió o lo pidió", `<input name="contra_exenta_pedida_por" maxlength="120" value="${esc(p.contra_exenta_pedida_por ?? "")}" />`)}
-      </div>`;
-  }
-
-  function enlazarContra(form: HTMLFormElement) {
-    const c = form.elements.namedItem("contra_exenta") as HTMLInputElement | null;
-    if (!c) return;
-    const aplicar = () => {
-      form.querySelector("[data-con-contra]")?.classList.toggle("hidden", c.checked);
-      form.querySelector("[data-sin-contra]")?.classList.toggle("hidden", !c.checked);
-      (form.elements.namedItem("contra_exenta_motivo") as HTMLInputElement).required = c.checked;
-      (form.elements.namedItem("contra_exenta_pedida_por") as HTMLInputElement).required = c.checked;
-    };
-    c.addEventListener("change", aplicar);
-    aplicar();
-  }
-
-  function datosContra(v: Record<string, unknown>): Record<string, unknown> {
-    const salida: Record<string, unknown> = { contra_exenta: v.contra_exenta === true };
-    if (salida.contra_exenta) {
-      salida.contra_exenta_motivo = v.contra_exenta_motivo;
-      salida.contra_exenta_pedida_por = v.contra_exenta_pedida_por;
-    } else {
-      salida.contra_detalle = v.contra_detalle;
-      salida.contra_valor = v.contra_valor === "" ? 0 : Number(v.contra_valor);
-      salida.convenio_vence = v.convenio_vence ?? "";
-      salida.contra_entrega_vence = v.contra_entrega_vence ?? "";
-    }
-    return salida;
-  }
-
   function decidir(a: EstadoPedido) {
-    if (a === "viable") {
-      abrirModal({
-        titulo: "Se puede hacer: falta el convenio",
-        textoGuardar: "Marcar como viable",
-        cuerpo: `<p class="nota" style="margin-top:0">Escribí qué se le pide a cambio. Después avisás a la institución y, cuando firme el convenio, lo aprobás.</p>${camposContra()}<div class="form-grid" style="margin-top:12px">${campoConflicto()}</div>`,
-        alAbrir: enlazarContra,
-        alGuardar: async (f) => {
-          const v = valores(f);
-          await guardar({ estado: "viable", ...datosContra(v), ...(v.conflicto_motivo ? { conflicto_motivo: v.conflicto_motivo } : {}) }, "Marcado como viable");
-        },
-      });
-    } else if (a === "aprobado") {
-      const faltaConvenio = !p.contra_exenta && !p.convenio_firmado;
+    if (a === "aprobado") {
+      const conCorreo = ayuda?.correo_activo && p.solicitante_email;
       abrirModal({
         titulo: "Aprobar el pedido",
         textoGuardar: "Aprobar",
         ancho: "chico",
-        cuerpo: `${
-          faltaConvenio
-            ? `<p class="nota" style="margin-top:0">Para aprobarlo, el convenio tiene que estar firmado (o no pedirse contraprestación).</p>
-               <label class="chk"><input type="checkbox" name="convenio_firmado" data-bool /> La institución ya firmó el convenio</label>
-               <label class="field" style="margin-top:10px"><span>Fecha de firma</span><input type="date" name="convenio_firmado_en" value="${hoyInput()}" /></label>`
-            : `<p class="nota" style="margin-top:0">Al aprobarlo entra en el calendario de todos y se arman las tareas de preparación.</p>`
-        }<div class="form-grid" style="margin-top:12px">${campoConflicto()}</div>`,
+        cuerpo: `<p class="nota" style="margin-top:0">Entra en el calendario de todos y se arman las tareas de preparación. ${
+          conCorreo ? `Le sale solo un correo a ${esc(p.solicitante_email)} para que venga a firmar el comodato.` : "Después avisale a la institución con el mensaje que queda listo en la ficha."
+        }</p>
+        <div class="form-grid">${campoConflicto()}
+          ${campo("Firmar el comodato hasta", `<input type="date" name="convenio_vence" value="${esc(p.convenio_vence ?? "")}" />`, `Vacío: ${cfg.dias_firma_convenio} días.`)}
+          ${campo("Presentar el seguro hasta", `<input type="date" name="seguro_vence" value="${esc(p.seguro_vence ?? "")}" />`)}
+        </div>`,
         alGuardar: async (f) => {
           const v = valores(f);
-          const cambios: Record<string, unknown> = { estado: "aprobado" };
-          if (faltaConvenio) {
-            if (!v.convenio_firmado) throw new Error("Marcá que el convenio está firmado (o volvé y marcá la excepción).");
-            cambios.convenio_firmado = true;
-            if (v.convenio_firmado_en) cambios.convenio_firmado_en = v.convenio_firmado_en;
-          }
-          if (v.conflicto_motivo) cambios.conflicto_motivo = v.conflicto_motivo;
-          await guardar(cambios, "Pedido aprobado");
+          disp = null;
+          await guardar(
+            { estado: "aprobado", convenio_vence: v.convenio_vence, seguro_vence: v.seguro_vence, ...(v.conflicto_motivo ? { conflicto_motivo: v.conflicto_motivo } : {}) },
+            "Pedido aprobado",
+          );
         },
       });
-    } else if (a === "inviable" || a === "cancelado") {
+    } else if (a === "inviable") {
+      const confirmado = CONFIRMADOS.includes(p.estado);
       abrirModal({
-        titulo: a === "inviable" ? "No se puede hacer" : "Cancelar el pedido",
-        textoGuardar: a === "inviable" ? "Guardar: no se puede" : "Cancelar el pedido",
+        titulo: confirmado ? "El evento no se hace" : "No se puede hacer",
+        textoGuardar: "Marcar inviable",
         ancho: "chico",
-        cuerpo: `${campo("Motivo", `<textarea name="motivo" rows="3" maxlength="1000" required minlength="3">${esc(p.motivo ?? "")}</textarea>`, "Es lo que se le va a contar a la institución.")}
-          ${a === "inviable" ? campo("Qué le proponemos", `<input name="alternativa" maxlength="500" value="${esc(p.alternativa ?? "")}" placeholder="Ej.: otro día u otro espacio" />`, "Opcional.") : ""}`,
+        cuerpo: `<p class="nota" style="margin-top:0">A la institución no se le escribe nada: se la llama por teléfono. Lo que anotes acá lo ve solo el equipo.</p>
+          ${campo("Motivo", `<textarea name="motivo" rows="3" maxlength="1000" required minlength="3">${esc(p.motivo ?? "")}</textarea>`)}
+          ${campo("Qué se le puede ofrecer", `<input name="alternativa" maxlength="500" value="${esc(p.alternativa ?? "")}" placeholder="Ej.: otro día u otro espacio" />`, "Opcional.")}
+          <label class="chk"><input type="checkbox" name="se_bajo" data-bool ${p.se_bajo ? "checked" : ""}/> Se bajó la institución (no hace falta llamar)</label>`,
         alGuardar: async (f) => {
           const v = valores(f);
-          await guardar({ estado: a, motivo: v.motivo, ...(a === "inviable" ? { alternativa: v.alternativa } : {}) }, "Guardado");
+          await guardar({ estado: "inviable", motivo: v.motivo, alternativa: v.alternativa, se_bajo: v.se_bajo }, "Marcado como inviable");
         },
+      });
+    } else if (a === "completado") {
+      const falta = faltaParaCompletar(p);
+      if (falta.length) return aviso(`Para completarlo falta ${falta.join(" y ")}.`, "error");
+      guardar({ estado: "completado" }, "Pedido completado").catch(fallo);
+    } else if (REABRIR[p.estado] === a) {
+      confirmar(`¿Reabrir este pedido? Vuelve a «${ESTADOS[a].nombre}» y queda anotado en el historial.`, "Sí, reabrir").then((ok) => {
+        if (ok) guardar({ estado: a }, "Pedido reabierto").catch(fallo);
       });
     } else if (a === "evaluacion") {
       const yo = usuarioActual()!;
-      const cerrado = CERRADOS.includes(p.estado);
-      const hacer = async () =>
-        guardar({ estado: "evaluacion", ...(p.asignado_a ? {} : { asignado_a: yo.id }) }, cerrado ? "Pedido reabierto" : "En evaluación");
-      if (cerrado) {
-        confirmar("¿Reabrir este pedido? Vuelve a «En evaluación» y queda anotado en el historial.", "Sí, reabrir").then((ok) => {
-          if (ok) hacer().catch((e) => aviso(mensajeDeError(e), "error"));
-        });
-      } else hacer().catch((e) => aviso(mensajeDeError(e), "error"));
-    } else if (a === "pendiente") {
-      guardar({ estado: "pendiente" }, "Volvió a pendiente").catch((e) => aviso(mensajeDeError(e), "error"));
+      guardar({ estado: "evaluacion", ...(p.asignado_a ? {} : { asignado_a: yo.id }) }, "En evaluación").catch(fallo);
+    } else guardar({ estado: a }, "Listo").catch(fallo);
+  }
+
+  function botonDecidir(a: EstadoPedido): string {
+    const reabre = REABRIR[p.estado] === a;
+    if (reabre && !esDireccion()) return "";
+    const NOMBRE: Partial<Record<EstadoPedido, string>> = {
+      evaluacion: "Empezar a evaluar",
+      aprobado: "Aprobar",
+      inviable: CONFIRMADOS.includes(p.estado) ? "No se hace" : "No se puede",
+      completado: "Completar",
+      pendiente: "Volver a pendiente",
+    };
+    const CLASE: Partial<Record<EstadoPedido, string>> = { aprobado: "btn-primary", completado: "btn-primary", inviable: "btn-danger" };
+    const principal = a === "evaluacion" && p.estado === "pendiente";
+    return `<button class="btn btn-sm ${reabre ? "btn-ghost" : principal ? "btn-ghost" : (CLASE[a] ?? "btn-ghost")}" type="button" data-decidir="${a}">${esc(reabre ? "Reabrir" : (NOMBRE[a] ?? a))}</button>`;
+  }
+
+  function quePasa(): string {
+    switch (p.estado) {
+      case "pendiente":
+        return "Mirá con qué se pisa y decidí. Si necesitás tiempo, ponelo en evaluación.";
+      case "evaluacion":
+        return "Hablá con quien haga falta y decidí.";
+      case "aprobado":
+        return "Falta que cumplan lo de abajo antes del evento.";
+      case "en_proceso":
+        return "El evento está pasando ahora.";
+      case "finalizado": {
+        const f = faltaParaCompletar(p);
+        return f.length ? `El evento ya fue. Para completarlo falta ${f.join(" y ")}.` : "Está todo: ya se puede completar.";
+      }
+      case "completado":
+        return "Cumplieron con todo. Ya se puede dar la constancia.";
+      default:
+        return p.se_bajo ? "Se bajó la institución." : p.avisado ? "Ya se llamó a la institución." : "Falta llamar a la institución por teléfono.";
     }
   }
 
   function cajaAccion(): string {
-    if (!puedeGestionar()) return "";
-    const posibles = PASOS[p.estado].filter((a) => !(CERRADOS.includes(p.estado) && a === "evaluacion" && !esDireccion()));
-    const NOMBRE: Partial<Record<EstadoPedido, string>> = {
-      evaluacion: CERRADOS.includes(p.estado) ? "Reabrir" : "Empezar a evaluar",
-      viable: "Se puede (falta convenio)",
-      aprobado: "Aprobar",
-      inviable: "No se puede",
-      cancelado: "Cancelar",
-      pendiente: "Volver a pendiente",
-    };
-    const CLASE: Partial<Record<EstadoPedido, string>> = { aprobado: "btn-primary", viable: "btn-primary", inviable: "btn-danger", cancelado: "btn-ghost", pendiente: "btn-ghost" };
-    let que = "";
-    if (p.estado === "pendiente") que = "Nadie lo empezó a mirar. Revisá con qué se pisa (abajo) y decidí.";
-    else if (p.estado === "evaluacion") que = "Mirá con qué se pisa, hablá con quien haga falta y decidí.";
-    else if (p.estado === "viable")
-      que = p.contra_exenta || p.convenio_firmado ? "Ya se puede aprobar." : "Falta que la institución firme el convenio. Cuando lo firme, aprobalo.";
-    else if (p.estado === "aprobado") que = "Aprobado. Seguí las tareas y la entrega de la contraprestación.";
-    else que = esDireccion() ? "Está cerrado. Si hace falta, lo podés reabrir." : "Está cerrado. Solo la dirección lo puede reabrir.";
-    if (!posibles.length && !que) return "";
-    const usuarios = cacheUsuarios;
-    return `<div class="caja ${p.estado === "pendiente" || p.estado === "evaluacion" ? "decidir" : ""}">
+    const g = puedeGestionar();
+    const destacar = porDecidir(p.estado) || (p.estado === "inviable" && !p.avisado && !p.se_bajo);
+    const llamar = enlaceLlamar(p.solicitante_telefono);
+    const deudas = ayuda?.antecedentes.deudas ?? [];
+    const botones: string[] = [];
+    if (g) {
+      if (p.estado === "inviable" && !p.se_bajo) {
+        if (llamar) botones.push(`<a class="btn btn-sm btn-primary" href="${esc(llamar)}">Llamar a ${esc(p.solicitante_nombre)}</a>`);
+        botones.push(
+          p.avisado ? `<button class="btn btn-sm btn-ghost" type="button" data-desavisar>Todavía no lo llamé</button>` : `<button class="btn btn-sm btn-ghost" type="button" data-avisado>Ya lo llamé</button>`,
+        );
+      }
+      botones.push(...PASOS[p.estado].filter((a) => a !== "pendiente").map(botonDecidir));
+    }
+    if (p.estado === "completado") botones.unshift(`<a class="btn btn-sm btn-primary" href="${enlace("/imprimir", { tipo: "constancia", id: p.id })}" target="_blank" rel="noopener">Imprimir la constancia</a>`);
+    const interno =
+      p.estado === "inviable" && p.motivo ? `<dl class="dl" style="margin-top:12px">${dato("Motivo (interno)", p.motivo)}${dato("Se le puede ofrecer", p.alternativa)}</dl>` : "";
+    return `<div class="caja ${destacar ? "decidir" : ""}">
       <h3>Qué hay que hacer ahora</h3>
-      <p class="nota" style="margin-top:0">${esc(que)}</p>
-      <div class="caja-botones">${posibles
-        .filter((a) => !(p.estado === "evaluacion" && a === "pendiente"))
-        .map((a) => `<button class="btn btn-sm ${CLASE[a] ?? ""}" type="button" data-decidir="${a}">${esc(NOMBRE[a] ?? a)}</button>`)
-        .join("")}</div>
+      <p class="nota" style="margin-top:0">${esc(quePasa())}</p>
       ${
-        CERRADOS.includes(p.estado)
-          ? ""
-          : `<label class="field" style="margin-top:12px;max-width:320px"><span>Quién lo sigue</span><select data-asignar>${`<option value="">Nadie todavía</option>`}${usuarios
+        deudas.length
+          ? `<div class="disp bad"><b>Quien pide quedó debiendo</b>${deudas
+              .map((d) => `<p><a href="${enlace("/pedidos/ficha", { id: d.id })}">${esc(d.codigo)} · ${esc(d.titulo)}</a> (${esc(fecha(d.fecha))}): debe ${esc(d.debe)}.</p>`)
+              .join("")}</div>`
+          : ayuda?.antecedentes.cumplidos
+            ? `<p class="nota">Antes cumplió con ${ayuda.antecedentes.cumplidos === 1 ? "un pedido" : `${ayuda.antecedentes.cumplidos} pedidos`}.</p>`
+            : ""
+      }
+      ${interno}
+      ${botones.length ? `<div class="caja-botones">${botones.join("")}</div>` : ""}
+      ${
+        g && (porDecidir(p.estado) || p.estado === "aprobado")
+          ? `<label class="field en-linea"><span>Lo sigue</span><select data-asignar><option value="">Nadie todavía</option>${usuarios
               .filter((u) => ["admin", "director", "equipo"].includes(u.rol) && u.activo)
               .map((u) => `<option value="${esc(u.id)}" ${u.id === p.asignado_a ? "selected" : ""}>${esc(u.nombre)}</option>`)
               .join("")}</select></label>`
+          : ""
       }
     </div>`;
+  }
+
+  /* ───────── Control de cumplimiento ───────── */
+
+  const plazo = (f: string | undefined, margen: number) =>
+    f ? `<span class="urg-${urgenciaDe(f, hoyInput(), margen)}">hasta el ${esc(fecha(f))} (${esc(textoPlazo(f, hoyInput()))})</span>` : "sin fecha";
+
+  function filaControl(o: { hecho: boolean; nombre: string; detalle: string; marca?: string; botones?: string }): string {
+    const g = puedeGestionar() && p.estado !== "completado";
+    return `<div class="control${o.hecho ? " hecho" : ""}">
+      ${g && o.marca ? `<input type="checkbox" data-marca="${o.marca}" ${o.hecho ? "checked" : ""} aria-label="${esc(o.nombre)}"/>` : `<span class="punto" aria-hidden="true"></span>`}
+      <div class="txt"><b>${esc(o.nombre)}</b><span>${o.detalle}</span></div>
+      ${o.botones ? `<div class="lado">${o.botones}</div>` : ""}</div>`;
+  }
+
+  function cajaControl(): string {
+    if (!CONFIRMADOS.includes(p.estado)) return "";
+    const g = puedeGestionar() && p.estado !== "completado";
+    const todo = veTodo() || esResponsable();
+    const filas: string[] = [];
+    filas.push(
+      filaControl({
+        hecho: !!p.convenio_firmado,
+        nombre: "Comodato firmado",
+        detalle: p.convenio_firmado ? `el ${esc(fecha(p.convenio_firmado_en))}` : plazo(p.convenio_vence, 3),
+        marca: "convenio_firmado",
+        botones: puedeCargar() ? `<a class="btn btn-sm btn-ghost" href="${enlace("/imprimir", { tipo: "comodato", id: p.id })}" target="_blank" rel="noopener">Imprimir</a>` : "",
+      }),
+    );
+    filas.push(
+      filaControl({
+        hecho: !!p.seguro_presentado,
+        nombre: p.riesgo ? "Seguros presentados (hay actividad de riesgo)" : "Seguro presentado",
+        detalle: p.seguro_presentado
+          ? `el ${esc(fecha(p.seguro_presentado_en))}${p.seguro_detalle ? " · " + esc(p.seguro_detalle) : ""}`
+          : `${plazo(p.seguro_vence, cfg.dias_aviso)}${p.seguro_detalle ? " · " + esc(p.seguro_detalle) : ""}`,
+        marca: "seguro_presentado",
+        botones: g ? `<button class="btn btn-sm btn-ghost" type="button" data-editar-seguro>Datos</button>` : "",
+      }),
+    );
+    if (todo) {
+      const que = p.contra_exenta
+        ? `No se pide${p.contra_exenta_motivo ? ": " + esc(p.contra_exenta_motivo) : ""}${p.contra_exenta_pedida_por ? ` (${esc(p.contra_exenta_pedida_por)})` : ""}`
+        : contraDefinida(p)
+          ? esc([enPalabras(p.contra_items), p.contra_detalle].filter(Boolean).join(". "))
+          : `<span class="urg-hoy">Falta definir qué se pide</span>`;
+      filas.push(
+        filaControl({
+          hecho: !!p.contra_entregada || !!p.contra_exenta,
+          nombre: p.contra_exenta ? "Sin contraprestación" : "Contraprestación recibida",
+          detalle: `${que}${p.contra_exenta ? "" : p.contra_entregada ? ` · recibida el ${esc(fecha(p.contra_entregada_en))}` : contraDefinida(p) ? ` · ${plazo(p.contra_entrega_vence, cfg.dias_aviso)}` : ""}`,
+          marca: p.contra_exenta ? undefined : "contra_entregada",
+          botones: g ? `<button class="btn btn-sm ${contraDefinida(p) ? "btn-ghost" : "btn-primary"}" type="button" data-editar-contra>${contraDefinida(p) ? "Cambiar" : "Definir"}</button>` : "",
+        }),
+      );
+    }
+    const yaFue = p.estado === "en_proceso" || p.estado === "finalizado" || p.estado === "completado";
+    const mio = esResponsable() && (espacioActual()?.responsables ?? []).includes(usuarioActual()!.id);
+    const puedeDevolver = yaFue && p.estado !== "completado" && (puedeGestionar() || mio);
+    const danos = p.devolucion === "con_danos";
+    filas.push(
+      filaControl({
+        hecho: p.devolucion === "bien" || (danos && !!p.danos_resueltos),
+        nombre: "Espacio devuelto",
+        detalle: !p.devolucion
+          ? yaFue
+            ? "Falta anotar cómo quedó"
+            : "Se anota después del evento"
+          : `${danos ? `<span class="${p.danos_resueltos ? "" : "urg-vencido"}">Con daños${p.danos_resueltos ? ", ya resueltos" : ""}: ${esc(p.devolucion_detalle)}</span>` : "En condiciones"} · ${esc(
+              [p.devolucion_por, fecha(p.devolucion_en)].filter(Boolean).join(", "),
+            )}`,
+        botones: puedeDevolver
+          ? danos && !p.danos_resueltos && puedeGestionar()
+            ? `<button class="btn btn-sm btn-ghost" type="button" data-danos-resueltos>Ya lo resolvieron</button>`
+            : `<button class="btn btn-sm btn-ghost" type="button" data-devolucion>${p.devolucion ? "Cambiar" : "Anotar"}</button>`
+          : "",
+      }),
+    );
+    return `<div class="caja"><h3>Cumplimiento</h3><div class="controles">${filas.join("")}</div></div>`;
+  }
+
+  function editarSeguro() {
+    abrirModal({
+      titulo: "Seguro del evento",
+      ancho: "chico",
+      cuerpo: `${campo("Compañía y número de póliza", `<input name="seguro_detalle" maxlength="300" value="${esc(p.seguro_detalle ?? "")}"/>`)}
+        ${campo("Presentarlo hasta", `<input type="date" name="seguro_vence" value="${esc(p.seguro_vence ?? "")}"/>`)}
+        <label class="chk"><input type="checkbox" name="seguro_presentado" data-bool ${p.seguro_presentado ? "checked" : ""}/> Ya lo presentaron</label>`,
+      alGuardar: async (f) => guardar(valores(f), "Seguro guardado"),
+    });
+  }
+
+  function anotarDevolucion() {
+    abrirModal({
+      titulo: "Cómo quedó el espacio",
+      ancho: "chico",
+      cuerpo: `<div class="opciones" style="margin-top:0">
+          <label class="chk"><input type="radio" name="devolucion" value="bien" ${p.devolucion !== "con_danos" ? "checked" : ""}/> En condiciones</label>
+          <label class="chk"><input type="radio" name="devolucion" value="con_danos" ${p.devolucion === "con_danos" ? "checked" : ""}/> Con daños o faltantes</label>
+        </div>
+        ${campo("Detalle", `<textarea name="devolucion_detalle" rows="3" maxlength="1000">${esc(p.devolucion_detalle ?? "")}</textarea>`, "Si hubo daños, contá cuáles.")}`,
+      alGuardar: async (f) => {
+        await pb.send(`/api/espacios/pedidos/${p.id}/devolucion`, { method: "POST", body: valores(f) });
+        p = await pb.collection("esp_pedidos").getOne<Pedido>(p.id, { requestKey: null });
+        aviso("Anotado");
+        await dibujar();
+      },
+    });
+  }
+
+  /* ───────── Definir la contraprestación ───────── */
+
+  async function editarContra() {
+    const espacio = espacioActual();
+    const sede = espacio?.sede ?? "";
+    let necesidades: Necesidad[] = [];
+    try {
+      const todas = await pb.collection("esp_necesidades").getFullList<Necesidad>({
+        filter: pb.filter("cubierta = false && (sede = {:s} || sede = '')", { s: sede }), requestKey: null,
+      });
+      necesidades = ordenar(todas, sede);
+    } catch (e) {
+      fallo(e);
+    }
+    let elegidos: ItemContra[] = (p.contra_items ?? []).map((i) => ({ ...i }));
+    const ref = referencia(p, espacio?.valor_hora, cfg.porcentaje_contra);
+    const nombreSede = (s?: string) => (s ? (sedes.find((x) => x.id === s)?.nombre ?? "") : "Depósito central");
+    abrirModal({
+      titulo: "Qué se pide a cambio",
+      cuerpo: `
+        <p class="nota" style="margin-top:0">${
+          ref
+            ? `${ref.horas} horas a ${esc(montoARS(ref.valorHora))}: ${esc(montoARS(ref.total))}. Con el ${ref.porcentaje} %, lo razonable ronda los <b>${esc(montoARS(ref.pedir))}</b>.`
+            : "Para calcular una referencia, cargá el valor por hora del espacio."
+        } La institución no lo recibe por escrito.</p>
+        <label class="chk"><input type="checkbox" name="contra_exenta" data-bool ${p.contra_exenta ? "checked" : ""}/> No se pide nada (excepción)</label>
+        <div data-con-contra>
+          <div class="sub-titulo">Lo que falta en ${esc(espacio?.expand?.sede?.nombre ?? "la sede")} y en el depósito
+            ${necesidades.length && ref ? `<button type="button" class="btn btn-sm btn-ghost" data-proponer>Proponer</button>` : ""}</div>
+          <div class="elegibles" data-elegibles></div>
+          <p class="nota" data-total></p>
+          <div class="form-grid">
+            ${campo("Otra cosa, o detalle", `<textarea name="contra_detalle" rows="2" maxlength="1000">${esc(p.contra_detalle ?? "")}</textarea>`, "", true)}
+            ${campo("Entregarla hasta", `<input type="date" name="contra_entrega_vence" value="${esc(p.contra_entrega_vence ?? "")}" />`)}
+          </div>
+        </div>
+        <div class="form-grid hidden" data-sin-contra style="margin-top:14px">
+          ${campo("Por qué", `<input name="contra_exenta_motivo" maxlength="500" value="${esc(p.contra_exenta_motivo ?? "")}" />`)}
+          ${campo("Quién lo decidió", `<input name="contra_exenta_pedida_por" maxlength="120" value="${esc(p.contra_exenta_pedida_por ?? "")}" />`)}
+        </div>`,
+      alAbrir: (f) => {
+        const caja = f.querySelector<HTMLElement>("[data-elegibles]")!;
+        const total = f.querySelector<HTMLElement>("[data-total]")!;
+        const dibujarElegibles = () => {
+          // Lo ya elegido que no está en la lista (se cubrió o es suelto) también se ve.
+          const sueltos = elegidos.filter((i) => !necesidades.some((n) => n.id === i.necesidad));
+          const fila = (clave: string, nombre: string, detalle: string, elegido: ItemContra | undefined, max: number) => `<div class="elegible${elegido ? " si" : ""}">
+              <label><input type="checkbox" data-item="${esc(clave)}" ${elegido ? "checked" : ""}/><span class="txt"><b>${esc(nombre)}</b><span>${detalle}</span></span></label>
+              <input type="number" min="1" ${max ? `placeholder="${max}"` : ""} step="1" data-cantidad="${esc(clave)}" value="${elegido?.cantidad ?? ""}" aria-label="Cantidad de ${esc(nombre)}" ${elegido ? "" : "disabled"}/></div>`;
+          caja.innerHTML =
+            necesidades
+              .map((n) => {
+                const e = elegidos.find((i) => i.necesidad === n.id);
+                const pill = n.clase === "variable" ? `<span class="pill bad">Hace falta ya</span>` : `<span class="pill neutral">Prioridad ${esc((n.prioridad || "media").toLowerCase())}</span>`;
+                return fila(n.id, n.nombre, `${pill} ${esc(nombreSede(n.sede))} · faltan ${faltan(n)}${n.valor ? ` · ${esc(montoARS(n.valor))} c/u` : ""}`, e, faltan(n));
+              })
+              .join("") + sueltos.map((i, k) => fila(`suelto-${k}`, i.nombre, i.valor ? `${esc(montoARS(i.valor))} c/u` : "", i, 0)).join("") ||
+            `<p class="nota" style="margin:0">No hay nada cargado en Necesidades. Escribilo abajo.</p>`;
+          const t = totalDe(elegidos);
+          total.textContent = t ? `Suma ${montoARS(t)}${ref ? ` de ${montoARS(ref.pedir)} de referencia` : ""}.` : "";
+          caja.querySelectorAll<HTMLInputElement>("[data-item]").forEach((c) =>
+            c.addEventListener("change", () => {
+              const clave = c.dataset.item!;
+              const n = necesidades.find((x) => x.id === clave);
+              if (c.checked && n) elegidos.push(itemDe(n, 1));
+              else if (n) elegidos = elegidos.filter((i) => i.necesidad !== clave);
+              else elegidos = elegidos.filter((i) => i !== sueltos[Number(clave.split("-")[1])]);
+              dibujarElegibles();
+            }),
+          );
+          caja.querySelectorAll<HTMLInputElement>("[data-cantidad]").forEach((c) =>
+            c.addEventListener("change", () => {
+              const clave = c.dataset.cantidad!;
+              const i = elegidos.find((x) => x.necesidad === clave) ?? sueltos[Number(clave.split("-")[1])];
+              if (i) i.cantidad = Math.max(1, Math.floor(Number(c.value) || 1));
+              dibujarElegibles();
+            }),
+          );
+        };
+        dibujarElegibles();
+        f.querySelector("[data-proponer]")?.addEventListener("click", () => {
+          elegidos = proponer(necesidades, ref!.pedir, sede);
+          dibujarElegibles();
+        });
+        const exenta = f.elements.namedItem("contra_exenta") as HTMLInputElement;
+        const pintar = () => {
+          f.querySelector("[data-con-contra]")!.classList.toggle("hidden", exenta.checked);
+          f.querySelector("[data-sin-contra]")!.classList.toggle("hidden", !exenta.checked);
+          for (const c of ["contra_exenta_motivo", "contra_exenta_pedida_por"]) (f.elements.namedItem(c) as HTMLInputElement).required = exenta.checked;
+        };
+        exenta.addEventListener("change", pintar);
+        pintar();
+      },
+      alGuardar: async (f) => {
+        const v = valores(f);
+        if (v.contra_exenta) {
+          await guardar({ contra_exenta: true, contra_exenta_motivo: v.contra_exenta_motivo, contra_exenta_pedida_por: v.contra_exenta_pedida_por }, "Excepción guardada");
+          return;
+        }
+        if (!elegidos.length && String(v.contra_detalle).length < 3) throw new Error("Elegí algo de la lista o escribilo abajo.");
+        await guardar(
+          { contra_exenta: false, contra_items: elegidos, contra_detalle: v.contra_detalle, contra_valor: totalDe(elegidos), contra_entrega_vence: v.contra_entrega_vence },
+          "Contraprestación guardada",
+        );
+      },
+    });
   }
 
   /* ───────── Con qué se pisa ───────── */
 
   function cajaConflictos(): string {
-    if (!disp) return "";
+    if (!disp || p.estado === "inviable" || p.estado === "finalizado" || p.estado === "completado") return "";
     const conf = disp.conflictos ?? [];
     if (!conf.length) {
-      return `<div class="caja"><h3>Con qué se pisa <span class="pill good">Nada</span></h3><p class="nota" style="margin:0">En ese horario no hay actividades, bloqueos ni otros pedidos.</p></div>`;
+      return `<div class="caja"><h3>Con qué se pisa <span class="pill good">Con nada</span></h3><p class="nota" style="margin:0">En ese horario no hay actividades, bloqueos ni otros pedidos.</p></div>`;
     }
     const otros = conf.filter((c) => c.tipo !== "actividad");
     const talleres = new Map<string, { c: (typeof conf)[number]; fechas: string[] }>();
@@ -218,278 +433,237 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       talleres.set(c.id, t);
     }
     const avisados = p.talleres_avisados ?? [];
-    const datos = datosMensaje();
+    const e = espacioActual();
+    const datos: Datos = { organismo: cfg.organismo, espacio: e?.nombre ?? "el espacio", sede: e?.expand?.sede?.nombre };
+    textosTalleres = new Map(
+      [...talleres.values()].map(({ c, fechas }) => [c.id, mensajeTaller({ nombre: c.titulo, responsable_nombre: c.extra?.responsable_nombre }, p, datos, fechas)]),
+    );
     const filasOtros = otros
       .map((c) => {
-        const titulo = c.tipo === "bloqueo" ? `Bloqueo: ${c.titulo}` : `Pedido N° ${c.extra?.numero ?? ""}: ${c.titulo}`;
-        const enlaceP = c.tipo === "pedido" ? enlace("/pedidos/ficha", { id: c.id }) : "/bloqueos/";
-        return `<a class="fila" href="${enlaceP}"><span class="txt"><b>${esc(titulo)}</b><span>${esc(c.extra?.institucion ?? c.extra?.motivo ?? "")}</span></span>
-          <span class="lado"><span>${esc(fecha(c.fecha))} ${esc(c.desde)}–${esc(c.hasta)}</span>${c.tipo === "pedido" && c.estado ? pillEstado(c.estado as EstadoPedido) : `<span class="pill bad">Bloqueo</span>`}</span></a>`;
+        const titulo = c.tipo === "bloqueo" ? `Bloqueo: ${c.titulo}` : `${codigoCorto(c.extra?.numero)} · ${c.titulo}`;
+        const a = c.tipo === "pedido" ? enlace("/pedidos/ficha", { id: c.id }) : "/bloqueos/";
+        return `<a class="fila" href="${a}"><span class="txt"><b>${esc(titulo)}</b><span>${esc([c.extra?.institucion ?? c.extra?.motivo ?? "", `${fecha(c.fecha)}, ${c.desde} a ${c.hasta}`].filter(Boolean).join(" · "))}</span></span>
+          <span class="lado">${c.tipo === "pedido" && c.estado ? pillEstado(c.estado as EstadoPedido) : `<span class="pill bad">Bloqueo</span>`}</span></a>`;
       })
       .join("");
     const filasTalleres = [...talleres.values()]
       .map(({ c, fechas }) => {
         const avisado = avisados.includes(c.id);
-        const texto = mensajeTaller({ nombre: c.titulo, responsable_nombre: c.extra?.responsable_nombre }, p, datos, fechas);
-        const wa = enlaceWhatsApp(c.extra?.responsable_telefono, texto);
-        return `<div class="fila"><span class="txt"><b>${esc(c.titulo)}</b><span>${esc(c.extra?.responsable_nombre || "Sin responsable cargado")}${
-          c.extra?.responsable_telefono ? " · " + esc(c.extra.responsable_telefono) : ""
-        } · ${fechas.length} ${fechas.length === 1 ? "día" : "días"}</span></span>
-          <span class="lado" style="flex-direction:row;align-items:center">
-            ${wa ? `<a class="btn btn-sm" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
-            <button class="btn btn-sm btn-ghost" type="button" data-copiar-taller="${esc(c.id)}">Copiar</button>
-            ${puedeGestionar() ? `<label class="chk" style="margin:0;padding:6px 10px;min-height:0"><input type="checkbox" data-taller="${esc(c.id)}" ${avisado ? "checked" : ""}/> Avisado</label>` : avisado ? `<span class="pill good">Avisado</span>` : ""}
+        const wa = enlaceWhatsApp(c.extra?.responsable_telefono, textosTalleres.get(c.id)!);
+        return `<div class="fila"><span class="txt"><b>${esc(c.titulo)}</b><span>${esc(
+          [c.extra?.responsable_nombre || "Sin encargado cargado", `${c.desde} a ${c.hasta}`, fechas.length > 1 ? `${fechas.length} días` : ""].filter(Boolean).join(" · "),
+        )}</span></span>
+          <span class="lado fila-botones">
+            ${
+              puedeGestionar()
+                ? `${wa ? `<a class="btn btn-sm btn-ghost" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : `<button class="btn btn-sm btn-ghost" type="button" data-copiar-taller="${esc(c.id)}">Copiar aviso</button>`}
+                   <label class="chk chico"><input type="checkbox" data-taller="${esc(c.id)}" ${avisado ? "checked" : ""}/> Avisado</label>`
+                : avisado
+                  ? `<span class="pill good">Avisado</span>`
+                  : ""
+            }
           </span></div>`;
       })
       .join("");
-    textosTalleres = new Map([...talleres.values()].map(({ c, fechas }) => [c.id, mensajeTaller({ nombre: c.titulo, responsable_nombre: c.extra?.responsable_nombre }, p, datos, fechas)]));
-    return `<div class="caja"><h3>Con qué se pisa ${disp.frenan ? `<span class="pill bad">${disp.frenan} importante${disp.frenan === 1 ? "" : "s"}</span>` : `<span class="pill warn">Solo actividades</span>`}</h3>
-      ${otros.length ? `<div class="sub-titulo" style="margin-top:0">Otros pedidos y bloqueos</div><div class="filas">${filasOtros}</div>` : ""}
-      ${
-        talleres.size
-          ? `<div class="sub-titulo">Actividades fijas que se suspenderían (avisales)</div><div class="filas">${filasTalleres}</div>`
-          : ""
-      }
+    return `<div class="caja"><h3>Con qué se pisa ${disp.frenan ? `<span class="pill bad">Hay algo confirmado</span>` : otros.length ? `<span class="pill warn">Otro pedido sin decidir</span>` : `<span class="pill warn">Actividades fijas</span>`}</h3>
+      ${otros.length ? `<div class="filas pegadas">${filasOtros}</div>` : ""}
+      ${talleres.size ? `<div class="sub-titulo"${otros.length ? "" : ` style="margin-top:0"`}>Actividades que se suspenderían</div><div class="filas pegadas">${filasTalleres}</div>` : ""}
       ${p.conflicto_motivo ? `<p class="nota"><b>Por qué va igual:</b> ${esc(p.conflicto_motivo)}</p>` : ""}
     </div>`;
   }
-  let textosTalleres = new Map<string, string>();
 
   /* ───────── Aviso a la institución ───────── */
 
-  let cfgOrganismo = "";
-  let cfgLugar = "";
-  let cacheUsuarios: Awaited<ReturnType<typeof listaUsuarios>> = [];
-  let cacheEspacios: Awaited<ReturnType<typeof listaEspacios>> = [];
-
-  function datosMensaje(): Datos {
-    const e = cacheEspacios.find((x) => x.id === p.espacio);
-    return {
-      organismo: cfgOrganismo,
-      espacio: e?.nombre ?? "el espacio",
-      sede: e?.expand?.sede?.nombre,
-      seguimiento: enlaceSeguimiento(location.origin, p.codigo),
-      lugar_convenio: cfgLugar,
-    };
-  }
-
-  let textoAviso = "";
-  let textoRecordatorio = "";
   function cajaAviso(): string {
-    const d = datosMensaje();
-    const m = mensajeInstitucion(p, d);
-    textoAviso = m.texto;
+    if (!ayuda?.mensaje || !puedeCargar() || p.estado === "en_proceso" || p.estado === "finalizado") return cajaRecordar();
+    const m = ayuda.mensaje;
+    const ultimo = ayuda.correos.find((c) => c.tipo === p.estado);
     const wa = enlaceWhatsApp(p.solicitante_telefono, m.texto);
     const mail = enlaceCorreo(p.solicitante_email, m.asunto, m.texto);
-    const esDecision = DECISIONES.includes(p.estado);
-    let estadoAviso = "";
-    if (esDecision) {
-      estadoAviso = p.avisado
-        ? `<span class="pill good">Avisado</span>`
-        : `<span class="pill warn">Falta avisar</span>`;
-    }
-    let rec = "";
-    if (p.estado === "viable" && !p.contra_exenta && !p.convenio_firmado) textoRecordatorio = recordatorio(p, d, "convenio");
-    else if ((p.estado === "viable" || p.estado === "aprobado") && !p.contra_exenta && !p.contra_entregada && p.contra_detalle)
-      textoRecordatorio = recordatorio(p, d, "entrega");
-    else textoRecordatorio = "";
-    if (textoRecordatorio) {
-      const waR = enlaceWhatsApp(p.solicitante_telefono, textoRecordatorio);
-      rec = `<div class="sub-titulo">Recordatorio</div><div class="caja-botones" style="margin-top:0">
-        ${waR ? `<a class="btn btn-sm" href="${esc(waR)}" target="_blank" rel="noopener">Recordar por WhatsApp</a>` : ""}
-        <button class="btn btn-sm btn-ghost" type="button" data-copiar="recordatorio">Copiar recordatorio</button></div>`;
-    }
-    return `<div class="caja"><h3>Avisar a la institución ${estadoAviso}</h3>
-      <div class="mensaje">${esc(m.texto)}</div>
+    let pill = "";
+    if (ultimo) {
+      pill = {
+        enviado: `<span class="pill good">Correo enviado</span>`,
+        en_cola: `<span class="pill info">Correo saliendo</span>`,
+        fallo: `<span class="pill bad">El correo no salió</span>`,
+      }[ultimo.estado];
+    } else if (p.estado === "aprobado") pill = p.avisado ? `<span class="pill good">Avisado</span>` : `<span class="pill warn">Falta avisar</span>`;
+    const yaSalio = ultimo && ultimo.estado !== "fallo";
+    return `<div class="caja"><h3>Aviso a la institución ${pill}</h3>
+      ${yaSalio ? `<details><summary>Ver lo que se le mandó</summary><div class="mensaje">${esc(m.texto)}</div></details>` : `<div class="mensaje">${esc(m.texto)}</div>`}
       <div class="caja-botones">
-        ${wa ? `<a class="btn btn-sm btn-primary" href="${esc(wa)}" target="_blank" rel="noopener">Abrir en WhatsApp</a>` : `<span class="nota" style="margin:0">El teléfono no sirve para WhatsApp: copiá el mensaje.</span>`}
-        ${mail ? `<a class="btn btn-sm" href="${esc(mail)}">Correo</a>` : ""}
+        ${wa ? `<a class="btn btn-sm ${yaSalio ? "btn-ghost" : "btn-primary"}" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
+        ${mail && !yaSalio ? `<a class="btn btn-sm btn-ghost" href="${esc(mail)}">Correo</a>` : ""}
         <button class="btn btn-sm btn-ghost" type="button" data-copiar="aviso">Copiar</button>
+        ${
+          p.estado === "aprobado" && puedeGestionar() && !yaSalio
+            ? p.avisado
+              ? `<button class="btn btn-sm btn-ghost" type="button" data-desavisar>Todavía no avisé</button>`
+              : `<button class="btn btn-sm btn-ghost" type="button" data-avisado>Ya le avisé</button>`
+            : ""
+        }
       </div>
-      ${
-        esDecision && puedeGestionar()
-          ? p.avisado
-            ? `<p class="nota">Avisado ${esc(momentoLocal(p.avisado_en).dia)} ${esc(momentoLocal(p.avisado_en).hora)}${
-                p.avisado_por ? " por " + esc(nombrePersona(cacheUsuarios, p.avisado_por)) : ""
-              }. <button class="btn btn-sm btn-ghost" type="button" data-desavisar>Deshacer</button></p>`
-            : `<div class="caja-botones"><button class="btn btn-sm" type="button" data-avisado>Ya le avisé</button></div>`
-          : ""
-      }
-      <p class="nota">Nada se manda solo: el mensaje sale de tu WhatsApp o tu correo. Enlace de seguimiento: <a href="${esc(d.seguimiento)}" target="_blank" rel="noopener">abrir</a></p>
-      ${rec}
-    </div>`;
+      <p class="nota">La institución sigue el pedido <a href="${esc(ayuda.seguimiento)}" target="_blank" rel="noopener">en su enlace</a>.</p>
+    </div>${cajaRecordar()}`;
   }
 
-  /* ───────── Contraprestación ───────── */
-
-  function cajaContra(): string {
-    if (p.estado === "pendiente" || p.estado === "evaluacion" || p.estado === "inviable") {
-      if (!p.contra_detalle) return "";
-      return `<div class="caja"><h3>Contraprestación sugerida</h3><p style="margin:0">${esc(p.contra_detalle)}</p><p class="nota">Se confirma al marcarlo viable.</p></div>`;
-    }
-    if (p.contra_exenta) {
-      return `<div class="caja"><h3>Contraprestación <span class="pill neutral">No se pide</span></h3><dl class="dl">${dato("Motivo", p.contra_exenta_motivo)}${dato(
-        "Lo decidió o pidió",
-        p.contra_exenta_pedida_por,
-      )}</dl>${puedeGestionar() ? `<div class="caja-botones"><button class="btn btn-sm btn-ghost" type="button" data-editar-contra>Cambiar</button></div>` : ""}</div>`;
-    }
-    const conv = p.convenio_firmado
-      ? `<span class="pill good">Firmado el ${esc(fecha(p.convenio_firmado_en))}</span>`
-      : `<span class="pill warn">Sin firmar${p.convenio_vence ? " · hasta " + esc(fecha(p.convenio_vence)) : ""}</span>`;
-    const ent = p.contra_entregada
-      ? `<span class="pill good">Entregada el ${esc(fecha(p.contra_entregada_en))}</span>`
-      : `<span class="pill warn">Sin entregar${p.contra_entrega_vence ? " · hasta " + esc(fecha(p.contra_entrega_vence)) : ""}</span>`;
-    const g = puedeGestionar() && p.estado !== "cancelado";
-    return `<div class="caja"><h3>Contraprestación y convenio</h3>
-      <p style="margin:0 0 8px">${esc(p.contra_detalle ?? "")}${p.contra_valor ? ` <span class="nota">(${esc(montoARS(p.contra_valor))} aprox.)</span>` : ""}</p>
-      <dl class="dl">
-        <div><dt>Convenio</dt><dd>${conv}</dd></div>
-        <div><dt>Entrega</dt><dd>${ent}</dd></div>
-      </dl>
-      ${
-        g
-          ? `<div class="caja-botones">
-        <label class="chk" style="margin:0"><input type="checkbox" data-marca="convenio_firmado" ${p.convenio_firmado ? "checked" : ""}/> Convenio firmado</label>
-        <label class="chk" style="margin:0"><input type="checkbox" data-marca="contra_entregada" ${p.contra_entregada ? "checked" : ""}/> Contraprestación entregada</label>
-        <button class="btn btn-sm btn-ghost" type="button" data-editar-contra>Cambiar lo que se pide</button></div>`
-          : ""
-      }
-    </div>`;
+  function cajaRecordar(): string {
+    const r = Object.entries(ayuda?.recordar ?? {}) as [string, string][];
+    if (!r.length || !puedeCargar()) return "";
+    const NOMBRE: Record<string, string> = { convenio: "Firma del comodato", seguro: "Seguro", entrega: "Contraprestación" };
+    return `<div class="caja"><h3>Recordarle</h3><div class="caja-botones" style="margin-top:0">${r
+      .map(([k, t]) => {
+        const wa = enlaceWhatsApp(p.solicitante_telefono, t);
+        return wa
+          ? `<a class="btn btn-sm btn-ghost" href="${esc(wa)}" target="_blank" rel="noopener">${NOMBRE[k]}</a>`
+          : `<button class="btn btn-sm btn-ghost" type="button" data-copiar-recordar="${k}">Copiar: ${NOMBRE[k]}</button>`;
+      })
+      .join("")}</div><p class="nota">Abre WhatsApp con el mensaje escrito. No dice qué se pidió a cambio.</p></div>`;
   }
 
-  /* ───────── Tareas ───────── */
+  /* ───────── Preparación ───────── */
 
-  let tareas: Tarea[] = [];
   function cajaTareas(): string {
-    if (p.estado !== "aprobado" && !tareas.length) return "";
+    if (!veTodo() || (!CONFIRMADOS.includes(p.estado) && !tareas.length)) return "";
     const g = puedeGestionar();
     const hoy = hoyInput();
-    return `<div class="caja"><h3>Preparación <span class="pill ${tareas.every((t) => t.estado === "hecha") ? "good" : "warn"}">${tareas.filter((t) => t.estado === "hecha").length}/${tareas.length}</span></h3>
-      <div class="filas">${
+    const hechas = tareas.filter((t) => t.estado === "hecha").length;
+    return `<div class="caja"><h3>Preparación ${tareas.length ? `<span class="pill ${hechas === tareas.length ? "good" : "neutral"}">${hechas} de ${tareas.length}</span>` : ""}</h3>
+      <div class="controles">${
         tareas
           .map(
-            (t) => `<div class="fila"><span class="txt"><b>${esc(t.titulo)}</b><span>${t.responsable ? esc(nombrePersona(cacheUsuarios, t.responsable)) : "Sin asignar"}${
-              t.vence ? ` · <span class="${t.vence < hoy && t.estado !== "hecha" ? "urg-vencido" : ""}">hasta ${esc(fecha(t.vence))}</span>` : ""
-            }</span></span>
-          <span class="lado">${
-            g
-              ? `<select data-tarea="${esc(t.id)}" class="btn btn-sm" style="height:30px">${Object.entries(ESTADOS_TAREA)
-                  .map(([k, v]) => `<option value="${k}" ${k === t.estado ? "selected" : ""}>${v.nombre}</option>`)
-                  .join("")}</select>`
-              : `<span class="pill ${ESTADOS_TAREA[t.estado].tono}">${ESTADOS_TAREA[t.estado].nombre}</span>`
-          }</span></div>`,
+            (t) => `<div class="control${t.estado === "hecha" ? " hecho" : ""}">
+              ${g ? `<input type="checkbox" data-tarea="${esc(t.id)}" ${t.estado === "hecha" ? "checked" : ""} aria-label="${esc(t.titulo)}"/>` : `<span class="punto" aria-hidden="true"></span>`}
+              <div class="txt"><b>${esc(t.titulo.replace(` (${codigoCorto(p.numero)})`, ""))}</b><span>${[
+                t.responsable ? esc(nombrePersona(usuarios, t.responsable)) : "Sin asignar",
+                t.vence ? `<span class="${t.vence < hoy && t.estado !== "hecha" ? "urg-vencido" : ""}">hasta el ${esc(fecha(t.vence))}</span>` : "",
+                t.estado === "en_proceso" ? ESTADOS_TAREA.en_proceso.nombre : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}</span></div>
+              ${g ? `<div class="lado"><button class="btn btn-sm btn-ghost" type="button" data-editar-tarea="${esc(t.id)}">Editar</button></div>` : ""}</div>`,
           )
-          .join("") || `<div class="panel-vacio">Sin tareas.</div>`
+          .join("") || `<p class="nota" style="margin:0">Sin tareas.</p>`
       }</div>
-      ${g ? `<div class="caja-botones"><button class="btn btn-sm btn-ghost" type="button" data-nueva-tarea>Agregar tarea</button></div>` : ""}</div>`;
+      ${g && p.estado !== "completado" ? `<div class="caja-botones"><button class="btn btn-sm btn-ghost" type="button" data-nueva-tarea>Agregar tarea</button></div>` : ""}</div>`;
   }
 
-  /* ───────── Historial ───────── */
+  /* ───────── Datos, nota en papel, notas internas, historial ───────── */
 
-  let historial: LineaHistorial[] = [];
+  function cajaDatos(): string {
+    const nombres = catalogoNecesidades(cfg.necesidades, p.necesidades ?? []);
+    const nec = (p.necesidades ?? []).map((n) => nombreDe(nombres, n)).join(", ");
+    const origen = p.origen === "formulario" ? "Formulario público" : `Lo cargó ${nombrePersona(usuarios, p.cargado_por) || "el equipo"}${p.pedido_por ? ` · ${p.pedido_por}` : ""}`;
+    const m = momentoLocal(p.created);
+    const llamar = enlaceLlamar(p.solicitante_telefono);
+    const cap = espacioActual()?.capacidad;
+    const pasa = !!cap && (p.asistentes ?? 0) > cap;
+    return `<div class="caja"><h3>Datos del pedido</h3><dl class="dl">
+      ${dato("Actividad", nombreDe(TIPOS_EVENTO, p.tipo_evento))}
+      ${dato("Personas", `${p.asistentes ?? ""}${pasa ? ` <span class="urg-vencido">supera las ${cap} del espacio</span>` : ""}`, true)}
+      ${dato("Entrada", p.cobra_entrada ? `Paga${p.valor_entrada ? ", " + montoARS(p.valor_entrada) : ""}` : "Gratuita")}
+      ${dato("Riesgo", p.riesgo ? "Hay actividades de riesgo" : "")}
+      ${dato("Armado", p.armado && p.armado_fecha ? `${fecha(p.armado_fecha)} de ${p.armado_hora_inicio} a ${p.armado_hora_fin}` : "")}
+      ${dato("Necesitan", [nec, p.necesidades_detalle].filter(Boolean).join(". "))}
+      ${dato("Listo antes", p.requisitos_previos)}
+      ${dato("Descripción", p.descripcion)}
+      ${dato("Responsable", [p.solicitante_nombre, p.solicitante_cargo].filter(Boolean).join(", "))}
+      ${dato("Teléfono", llamar ? `<a href="${esc(llamar)}">${esc(p.solicitante_telefono)}</a>` : esc(p.solicitante_telefono), true)}
+      ${dato("Correo", p.solicitante_email || "Sin correo: no le llegan los avisos automáticos")}
+      ${dato("Llegó por", origen)}
+      ${dato("Recibido", `${m.dia} ${m.hora}${p.dias_al_entrar !== undefined ? ` · con ${p.dias_al_entrar} días de anticipación` : ""}`)}
+      ${dato("Responder antes del", porDecidir(p.estado) ? fecha(p.responder_antes) : "")}
+    </dl>
+    ${
+      p.nota?.length || puedeCargar()
+        ? `<div class="caja-botones">${(p.nota ?? [])
+            .map((n, i) => `<button class="btn btn-sm btn-ghost" type="button" data-ver-nota="${esc(n)}">Ver la nota${(p.nota ?? []).length > 1 ? " " + (i + 1) : ""}</button>`)
+            .join("")}${
+            puedeCargar()
+              ? `<label class="btn btn-sm btn-ghost">${p.nota?.length ? "Sumar otra" : "Adjuntar la nota en papel"}<input type="file" data-subir-nota accept="application/pdf,image/jpeg,image/png,image/webp" multiple hidden /></label>`
+              : ""
+          }</div>`
+        : ""
+    }</div>`;
+  }
+
+  function cajaNotas(): string {
+    if (!veTodo()) return "";
+    if (!puedeGestionar() && !p.notas_internas) return "";
+    return `<div class="caja"><h3>Notas internas</h3>${
+      puedeGestionar()
+        ? `<label class="field"><textarea data-notas rows="3" maxlength="3000" placeholder="Las ve solo el equipo">${esc(p.notas_internas ?? "")}</textarea></label>
+           <div class="caja-botones"><button class="btn btn-sm btn-ghost" type="button" data-guardar-notas>Guardar notas</button></div>`
+        : `<p style="margin:0">${esc(p.notas_internas)}</p>`
+    }</div>`;
+  }
+
   function cajaHistorial(): string {
     if (!historial.length) return "";
     return `<div class="caja"><h3>Historial</h3><ul class="hist">${historial
       .map((h) => {
         const m = momentoLocal(h.created);
-        const cambios =
-          h.cambios && h.accion === "editar"
-            ? Object.keys(h.cambios)
-                .slice(0, 6)
-                .join(", ")
-            : "";
-        return `<li><div>${esc(h.resumen)}</div><div class="cuando">${esc(m.dia)} ${esc(m.hora)} · ${esc(h.quien_nombre || "Formulario público")}</div>${
-          cambios ? `<div class="cambios">Cambió: ${esc(cambios)}</div>` : ""
-        }</li>`;
+        return `<li><div>${esc(h.resumen)}</div><div class="cuando">${esc(m.dia)} ${esc(m.hora)} · ${esc(h.quien_nombre || "Formulario público")}</div></li>`;
       })
       .join("")}</ul></div>`;
-  }
-
-  /* ───────── Datos del pedido ───────── */
-
-  function cajaDatos(): string {
-    const nec = (p.necesidades ?? []).map((n) => nombreDe(NECESIDADES, n)).join(", ");
-    const origen =
-      p.origen === "formulario"
-        ? "Formulario público"
-        : `Cargado por ${nombrePersona(cacheUsuarios, p.cargado_por) || "el equipo"}${p.pedido_por ? ` · lo pidió: ${p.pedido_por}` : ""}`;
-    const m = momentoLocal(p.created);
-    const tel = p.solicitante_telefono ?? "";
-    return `<div class="caja"><h3>Datos del pedido</h3><dl class="dl">
-      ${dato("Tipo de evento", nombreDe(TIPOS_EVENTO, p.tipo_evento))}
-      ${dato("Personas", p.asistentes)}
-      ${dato("Cobra entrada", p.cobra_entrada ? "Sí" : "No")}
-      ${dato("Armado", p.armado && p.armado_fecha ? `${fecha(p.armado_fecha)} de ${p.armado_hora_inicio} a ${p.armado_hora_fin}` : "")}
-      ${dato("Necesitan", nec)}
-      ${dato("Detalle", p.necesidades_detalle)}
-      ${dato("Descripción", p.descripcion)}
-      ${dato("Contacto", [p.solicitante_nombre, p.solicitante_cargo].filter(Boolean).join(", "))}
-      ${dato("Teléfono", tel ? `<a href="tel:${esc(tel.replace(/[^\d+]/g, ""))}">${esc(tel)}</a>` : "", true)}
-      ${dato("Correo", p.solicitante_email)}
-      ${dato("Llegó por", origen)}
-      ${dato("Recibido", `${m.dia} ${m.hora}${p.dias_al_entrar !== undefined ? ` · faltaban ${p.dias_al_entrar} días` : ""}`)}
-      ${dato("Responder antes del", CERRADOS.includes(p.estado) || p.estado === "viable" ? "" : fecha(p.responder_antes))}
-    </dl></div>`;
-  }
-
-  function cajaNotas(): string {
-    if (!veTodo()) return "";
-    return `<div class="caja"><h3>Notas internas</h3>${
-      puedeGestionar()
-        ? `<label class="field"><textarea data-notas rows="3" maxlength="3000" placeholder="Solo las ve el equipo">${esc(p.notas_internas ?? "")}</textarea></label>
-           <div class="caja-botones"><button class="btn btn-sm btn-ghost" type="button" data-guardar-notas>Guardar notas</button></div>`
-        : `<p style="margin:0">${esc(p.notas_internas || "Sin notas.")}</p>`
-    }</div>`;
   }
 
   /* ───────── Editar datos ───────── */
 
   async function editarDatos() {
-    const instituciones = await pb.collection("esp_instituciones").getFullList<Institucion>({ sort: "nombre", fields: "id,nombre" });
-    const espacios = cacheEspacios.filter((e) => e.activo || e.id === p.espacio);
+    const instituciones = await pb.collection("esp_instituciones").getFullList<Institucion>({ sort: "nombre", fields: "id,nombre", requestKey: null });
+    const disponibles = espacios.filter((e) => e.activo || e.id === p.espacio);
     abrirModal({
-      titulo: `Editar pedido N° ${p.numero}`,
+      titulo: `Editar el pedido ${codigoCorto(p.numero)}`,
       cuerpo: `<div class="form-grid">
         ${campo("Nombre del evento", `<input name="titulo" required minlength="2" maxlength="150" value="${esc(p.titulo)}"/>`, "", true)}
-        ${campo("Tipo de evento", `<select name="tipo_evento">${opciones(TIPOS_EVENTO, p.tipo_evento ?? "")}</select>`)}
+        ${campo("Tipo de actividad", `<select name="tipo_evento">${opciones(TIPOS_EVENTO, p.tipo_evento ?? "")}</select>`)}
         ${campo("Personas", `<input type="number" name="asistentes" min="0" step="1" value="${p.asistentes ?? ""}"/>`)}
         ${campo("Institución", `<select name="institucion">${instituciones.map((i) => `<option value="${esc(i.id)}" ${i.id === p.institucion ? "selected" : ""}>${esc(i.nombre)}</option>`).join("")}</select>`)}
-        ${campo("Espacio", `<select name="espacio">${espacios.map((e) => `<option value="${esc(e.id)}" ${e.id === p.espacio ? "selected" : ""}>${esc(nombreEspacio(cacheEspacios, e.id))}</option>`).join("")}</select>`, "", true)}
+        ${campo("Espacio", `<select name="espacio">${disponibles.map((e) => `<option value="${esc(e.id)}" ${e.id === p.espacio ? "selected" : ""}>${esc(nombreEspacio(espacios, e.id))}</option>`).join("")}</select>`)}
         ${campo("Desde el día", `<input type="date" name="fecha_desde" required value="${esc(p.fecha_desde)}"/>`)}
         ${campo("Hasta el día", `<input type="date" name="fecha_hasta" required value="${esc(p.fecha_hasta)}"/>`)}
-        ${campo("Desde", `<input type="time" name="hora_inicio" required value="${esc(p.hora_inicio)}"/>`)}
-        ${campo("Hasta", `<input type="time" name="hora_fin" required value="${esc(p.hora_fin)}"/>`)}
+        ${campo("Desde", `<select name="hora_inicio" required>${opcionesHora(p.hora_inicio)}</select>`)}
+        ${campo("Hasta", `<select name="hora_fin" required>${opcionesHora(p.hora_fin)}</select>`)}
       </div>
-      <label class="chk"><input type="checkbox" name="armado" data-bool ${p.armado ? "checked" : ""}/> Entran antes a armar</label>
-      <div class="form-grid" data-armado style="margin-top:10px">
+      <div class="opciones">
+        <label class="chk"><input type="checkbox" name="armado" data-bool ${p.armado ? "checked" : ""}/> Entran antes a armar</label>
+        <label class="chk"><input type="checkbox" name="cobra_entrada" data-bool ${p.cobra_entrada ? "checked" : ""}/> Se cobra entrada</label>
+        <label class="chk"><input type="checkbox" name="riesgo" data-bool ${p.riesgo ? "checked" : ""}/> Hay actividades de riesgo</label>
+      </div>
+      <div class="form-grid" data-armado style="margin-top:14px">
         ${campo("Día de armado", `<input type="date" name="armado_fecha" value="${esc(p.armado_fecha ?? "")}"/>`)}
-        ${campo("Desde", `<input type="time" name="armado_hora_inicio" value="${esc(p.armado_hora_inicio ?? "")}"/>`)}
-        ${campo("Hasta", `<input type="time" name="armado_hora_fin" value="${esc(p.armado_hora_fin ?? "")}"/>`)}
+        ${campo("Desde", `<select name="armado_hora_inicio">${opcionesHora(p.armado_hora_inicio)}</select>`)}
+        ${campo("Hasta", `<select name="armado_hora_fin">${opcionesHora(p.armado_hora_fin)}</select>`)}
       </div>
-      <label class="chk"><input type="checkbox" name="cobra_entrada" data-bool ${p.cobra_entrada ? "checked" : ""}/> Se cobra entrada</label>
+      <div class="form-grid" data-entrada style="margin-top:14px">
+        ${campo("Valor de la entrada ($)", `<input type="number" name="valor_entrada" min="0" step="1" value="${p.valor_entrada || ""}"/>`)}
+      </div>
       <div class="sub-titulo">Lo que necesitan</div>
-      <div class="checklist">${casillas("necesidades", NECESIDADES, p.necesidades ?? [])}</div>
-      <div class="form-grid" style="margin-top:12px">
-        ${campo("Detalle de lo que necesitan", `<input name="necesidades_detalle" maxlength="500" value="${esc(p.necesidades_detalle ?? "")}"/>`, "", true)}
+      <div class="checklist">${casillas("necesidades", catalogoNecesidades(cfg.necesidades, p.necesidades ?? []), p.necesidades ?? [])}</div>
+      <div class="form-grid" style="margin-top:14px">
+        ${campo("Cantidades y detalles", `<input name="necesidades_detalle" maxlength="500" value="${esc(p.necesidades_detalle ?? "")}"/>`)}
+        ${campo("Listo antes", `<input name="requisitos_previos" maxlength="500" value="${esc(p.requisitos_previos ?? "")}"/>`)}
         ${campo("Descripción", `<textarea name="descripcion" rows="2" maxlength="600">${esc(p.descripcion ?? "")}</textarea>`, "", true)}
-        ${campo("Contacto", `<input name="solicitante_nombre" required minlength="2" maxlength="120" value="${esc(p.solicitante_nombre)}"/>`)}
+        ${campo("Responsable", `<input name="solicitante_nombre" required minlength="2" maxlength="120" value="${esc(p.solicitante_nombre)}"/>`)}
         ${campo("Cargo", `<input name="solicitante_cargo" maxlength="120" value="${esc(p.solicitante_cargo ?? "")}"/>`)}
         ${campo("Teléfono", `<input type="tel" name="solicitante_telefono" maxlength="40" value="${esc(p.solicitante_telefono ?? "")}"/>`)}
         ${campo("Correo", `<input type="email" name="solicitante_email" maxlength="150" value="${esc(p.solicitante_email ?? "")}"/>`)}
-        ${campo("¿Quién lo pidió?", `<input name="pedido_por" maxlength="120" value="${esc(p.pedido_por ?? "")}"/>`)}
+        ${campo("Cómo llegó", `<input name="pedido_por" maxlength="120" value="${esc(p.pedido_por ?? "")}"/>`)}
       </div>`,
       alAbrir: (f) => {
-        const c = f.elements.namedItem("armado") as HTMLInputElement;
-        const z = f.querySelector("[data-armado]")!;
-        const ap = () => z.classList.toggle("hidden", !c.checked);
-        c.addEventListener("change", ap);
-        ap();
+        for (const [casilla, sel] of [["armado", "[data-armado]"], ["cobra_entrada", "[data-entrada]"]]) {
+          const c = f.elements.namedItem(casilla) as HTMLInputElement;
+          const z = f.querySelector(sel)!;
+          const ap = () => z.classList.toggle("hidden", !c.checked);
+          c.addEventListener("change", ap);
+          ap();
+        }
       },
       alGuardar: async (f) => {
         const v = valores(f);
-        await guardar({ ...v, asistentes: v.asistentes === "" ? 0 : Number(v.asistentes) }, "Pedido actualizado");
-        disp = await consultarDisp();
-        await dibujar();
+        disp = null;
+        await guardar({ ...v, asistentes: v.asistentes === "" ? 0 : Number(v.asistentes), valor_entrada: v.valor_entrada === "" ? 0 : Number(v.valor_entrada) }, "Pedido actualizado");
       },
       alBorrar: esDireccion()
         ? async () => {
@@ -499,40 +673,14 @@ import AppLayout from "../../../layouts/AppLayout.astro";
           }
         : undefined,
       textoBorrar: "Eliminar el pedido",
-      confirmarBorrar: `¿Eliminar el pedido N° ${p.numero}? Se borran también sus tareas. Queda anotado en el historial, pero no se puede recuperar.`,
-    });
-  }
-
-  function editarContra() {
-    abrirModal({
-      titulo: "Contraprestación",
-      cuerpo: camposContra(),
-      alAbrir: enlazarContra,
-      alGuardar: async (f) => guardar(datosContra(valores(f)), "Contraprestación guardada"),
-    });
-  }
-
-  function nuevaTarea() {
-    const usuarios = cacheUsuarios.filter((u) => ["admin", "director", "equipo"].includes(u.rol) && u.activo);
-    abrirModal({
-      titulo: "Nueva tarea",
-      ancho: "chico",
-      cuerpo: `${campo("Qué hay que hacer", `<input name="titulo" required minlength="2" maxlength="200"/>`)}
-        ${campo("Quién", `<select name="responsable"><option value="">Sin asignar</option>${usuarios.map((u) => `<option value="${esc(u.id)}">${esc(u.nombre)}</option>`).join("")}</select>`)}
-        ${campo("Hasta", `<input type="date" name="vence" value="${esc(p.fecha_desde)}"/>`)}`,
-      alGuardar: async (f) => {
-        const v = valores(f);
-        await pb.collection("esp_tareas").create({ ...v, pedido: p.id, estado: "por_hacer" });
-        aviso("Tarea agregada");
-        await dibujar();
-      },
+      confirmarBorrar: `¿Eliminar el pedido ${codigoCorto(p.numero)}? Se borran también sus tareas y la nota adjunta, y no se puede recuperar.`,
     });
   }
 
   /* ───────── Armar la pantalla ───────── */
 
   async function consultarDisp(): Promise<Disponibilidad | null> {
-    if (!puedeGestionar() && !veTodo()) return null;
+    if (!puedeCargar() && !veTodo()) return null;
     try {
       return await pb.send<Disponibilidad>("/api/espacios/disponibilidad", {
         method: "POST",
@@ -549,64 +697,72 @@ import AppLayout from "../../../layouts/AppLayout.astro";
 
   async function dibujar() {
     const vistas = veTodo();
-    [tareas, historial] = await Promise.all([
-      vistas ? pb.collection("esp_tareas").getFullList<Tarea>({ filter: pb.filter("pedido = {:p}", { p: p.id }), sort: "vence,created", requestKey: "tareas" }) : Promise.resolve([]),
-      vistas
-        ? pb.collection("esp_historial").getFullList<LineaHistorial>({ filter: pb.filter("pedido = {:p}", { p: p.id }), sort: "-created", requestKey: "hist" })
-        : Promise.resolve([]),
+    const filtro = pb.filter("pedido = {:p}", { p: p.id });
+    [disp, ayuda, tareas, historial] = await Promise.all([
+      disp ? Promise.resolve(disp) : consultarDisp(),
+      vistas || puedeCargar() ? pb.send<Ayuda>(`/api/espacios/pedidos/${p.id}/ayuda`, { method: "GET", requestKey: "ayuda" }) : Promise.resolve(null),
+      vistas ? pb.collection("esp_tareas").getFullList<Tarea>({ filter: filtro, sort: "vence,created", requestKey: "tareas" }) : Promise.resolve([]),
+      vistas ? pb.collection("esp_historial").getFullList<LineaHistorial>({ filter: filtro, sort: "-created", requestKey: "hist" }) : Promise.resolve([]),
     ]);
+    const cod = codigoCorto(p.numero);
     const titulo = document.querySelector(".topbar h1");
-    if (titulo) titulo.textContent = `Pedido N° ${p.numero}`;
-    document.title = `Pedido N° ${p.numero} · Espacios`;
-    const lugar = nombreEspacio(cacheEspacios, p.espacio);
+    if (titulo) titulo.textContent = `Pedido ${cod}`;
+    document.title = `${cod} ${p.titulo} · Espacios`;
     zona.innerHTML = `
       <div class="ficha-cab">
         <div>
-          <h2>${esc(p.titulo)}</h2>
-          <div class="meta">${esc(p.institucion_nombre)} · ${esc(lugar)} · ${esc(cuando(p))}</div>
-          <div style="margin-top:8px">${pillEstado(p.estado)} <span class="nota">${esc(ESTADOS[p.estado].ayuda)}</span></div>
+          <div class="eyebrow">${cod}</div>
+          <h2>${esc(p.titulo)} ${pillEstado(p.estado)}</h2>
+          <div class="meta">${esc(p.institucion_nombre)} · ${esc(nombreEspacio(espacios, p.espacio))} · ${esc(cuando(p))}</div>
         </div>
         <div class="acciones">
-          <a class="btn btn-sm btn-ghost" href="/pedidos/">Volver</a>
-          ${puedeGestionar() ? `<button class="btn btn-sm" type="button" data-editar>Editar datos</button>` : ""}
+          <a class="btn btn-sm btn-ghost" href="${veTodo() || puedeCargar() ? "/pedidos/" : "/"}">Volver</a>
+          ${puedeGestionar() ? `<button class="btn btn-sm btn-ghost" type="button" data-editar>Editar</button>` : ""}
         </div>
       </div>
       <div class="ficha-grid">
-        <div>${cajaAccion()}${cajaConflictos()}${cajaDatos()}${cajaHistorial()}</div>
-        <div>${vistas ? cajaAviso() : ""}${cajaContra()}${cajaTareas()}${cajaNotas()}</div>
+        <div>${cajaAccion()}${cajaControl()}${cajaConflictos()}${cajaDatos()}</div>
+        <div>${cajaAviso()}${cajaTareas()}${cajaNotas()}${cajaHistorial()}</div>
       </div>`;
     enlazar();
   }
 
   function enlazar() {
-    zona.querySelectorAll<HTMLButtonElement>("[data-decidir]").forEach((b) => b.addEventListener("click", () => decidir(b.dataset.decidir as EstadoPedido)));
-    zona.querySelector("[data-editar]")?.addEventListener("click", () => editarDatos());
-    zona.querySelectorAll("[data-editar-contra]").forEach((b) => b.addEventListener("click", editarContra));
-    zona.querySelector("[data-nueva-tarea]")?.addEventListener("click", nuevaTarea);
+    const al = (sel: string, hacer: (el: HTMLElement) => void) => zona.querySelectorAll<HTMLElement>(sel).forEach((b) => b.addEventListener("click", () => hacer(b)));
+    al("[data-decidir]", (b) => decidir(b.dataset.decidir as EstadoPedido));
+    al("[data-editar]", () => editarDatos().catch(fallo));
+    al("[data-editar-contra]", () => editarContra().catch(fallo));
+    al("[data-editar-seguro]", editarSeguro);
+    al("[data-devolucion]", anotarDevolucion);
+    al("[data-danos-resueltos]", () => guardar({ danos_resueltos: true }, "Daños resueltos").catch(fallo));
+    al("[data-avisado]", () => guardar({ avisado: true }, p.estado === "inviable" ? "Anotado: ya lo llamaste" : "Marcado como avisado").catch(fallo));
+    al("[data-desavisar]", () => guardar({ avisado: false }, "Listo").catch(fallo));
+    al("[data-nueva-tarea]", () => modalTarea({ pedido: p, usuarios, vence: p.fecha_desde, despues: dibujar }));
+    al("[data-editar-tarea]", (b) => modalTarea({ tarea: tareas.find((t) => t.id === b.dataset.editarTarea), usuarios, despues: dibujar }));
     zona.querySelector<HTMLSelectElement>("[data-asignar]")?.addEventListener("change", (e) =>
-      guardar({ asignado_a: (e.target as HTMLSelectElement).value }, "Asignado").catch((er) => aviso(mensajeDeError(er), "error")),
+      guardar({ asignado_a: (e.target as HTMLSelectElement).value }, "Asignado").catch(fallo),
     );
-    zona.querySelector("[data-avisado]")?.addEventListener("click", () => guardar({ avisado: true }, "Marcado como avisado").catch((er) => aviso(mensajeDeError(er), "error")));
-    zona.querySelector("[data-desavisar]")?.addEventListener("click", () => guardar({ avisado: false }, "Listo").catch((er) => aviso(mensajeDeError(er), "error")));
-    zona.querySelectorAll<HTMLInputElement>("[data-marca]").forEach((c) =>
-      c.addEventListener("change", () =>
-        guardar({ [c.dataset.marca!]: c.checked }, "Guardado").catch((er) => {
-          c.checked = !c.checked;
-          aviso(mensajeDeError(er), "error");
-        }),
-      ),
-    );
-    zona.querySelectorAll<HTMLInputElement>("[data-taller]").forEach((c) =>
-      c.addEventListener("change", () => {
-        const lista = new Set(p.talleres_avisados ?? []);
-        if (c.checked) lista.add(c.dataset.taller!);
-        else lista.delete(c.dataset.taller!);
-        guardar({ talleres_avisados: [...lista] }, c.checked ? "Taller avisado" : "Listo").catch((er) => {
-          c.checked = !c.checked;
-          aviso(mensajeDeError(er), "error");
-        });
-      }),
-    );
+    const casilla = (sel: string, hacer: (c: HTMLInputElement) => Promise<void>) =>
+      zona.querySelectorAll<HTMLInputElement>(sel).forEach((c) =>
+        c.addEventListener("change", () =>
+          hacer(c).catch((er) => {
+            c.checked = !c.checked;
+            fallo(er);
+          }),
+        ),
+      );
+    casilla("[data-marca]", (c) => guardar({ [c.dataset.marca!]: c.checked }));
+    casilla("[data-taller]", (c) => {
+      const lista = new Set(p.talleres_avisados ?? []);
+      if (c.checked) lista.add(c.dataset.taller!);
+      else lista.delete(c.dataset.taller!);
+      return guardar({ talleres_avisados: [...lista] });
+    });
+    casilla("[data-tarea]", async (c) => {
+      await pb.collection("esp_tareas").update(c.dataset.tarea!, { estado: c.checked ? "hecha" : "por_hacer" });
+      aviso("Tarea actualizada");
+      await dibujar();
+    });
     const copiar = async (texto: string) => {
       try {
         await navigator.clipboard.writeText(texto);
@@ -615,25 +771,37 @@ import AppLayout from "../../../layouts/AppLayout.astro";
         aviso("No se pudo copiar: seleccionalo a mano.", "error");
       }
     };
-    zona.querySelector('[data-copiar="aviso"]')?.addEventListener("click", () => copiar(textoAviso));
-    zona.querySelector('[data-copiar="recordatorio"]')?.addEventListener("click", () => copiar(textoRecordatorio));
-    zona.querySelectorAll<HTMLButtonElement>("[data-copiar-taller]").forEach((b) =>
-      b.addEventListener("click", () => copiar(textosTalleres.get(b.dataset.copiarTaller!) ?? "")),
-    );
-    zona.querySelectorAll<HTMLSelectElement>("[data-tarea]").forEach((s) =>
-      s.addEventListener("change", async () => {
-        try {
-          await pb.collection("esp_tareas").update(s.dataset.tarea!, { estado: s.value });
-          aviso("Tarea actualizada");
-          await dibujar();
-        } catch (er) {
-          aviso(mensajeDeError(er), "error");
-        }
-      }),
-    );
-    zona.querySelector("[data-guardar-notas]")?.addEventListener("click", () => {
-      const t = zona.querySelector<HTMLTextAreaElement>("[data-notas]")!.value;
-      guardar({ notas_internas: t }, "Notas guardadas").catch((er) => aviso(mensajeDeError(er), "error"));
+    al('[data-copiar="aviso"]', () => copiar(ayuda?.mensaje?.texto ?? ""));
+    al("[data-copiar-recordar]", (b) => copiar((ayuda?.recordar as Record<string, string>)[b.dataset.copiarRecordar!] ?? ""));
+    al("[data-copiar-taller]", (b) => copiar(textosTalleres.get(b.dataset.copiarTaller!) ?? ""));
+    al("[data-guardar-notas]", () => guardar({ notas_internas: zona.querySelector<HTMLTextAreaElement>("[data-notas]")!.value }, "Notas guardadas").catch(fallo));
+    al("[data-ver-nota]", async (b) => {
+      // La nota está protegida: se abre con un permiso que dura unos minutos.
+      const ventana = window.open("", "_blank");
+      try {
+        const token = await pb.files.getToken();
+        const url = pb.files.getURL(p, b.dataset.verNota!, { token });
+        if (ventana) ventana.location.replace(url);
+        else location.href = url;
+      } catch (er) {
+        ventana?.close();
+        fallo(er);
+      }
+    });
+    zona.querySelector<HTMLInputElement>("[data-subir-nota]")?.addEventListener("change", async (e) => {
+      const archivos = [...((e.target as HTMLInputElement).files ?? [])];
+      if (!archivos.length) return;
+      aviso("Subiendo…");
+      try {
+        const fd = new FormData();
+        for (const a of archivos) fd.append("nota", a);
+        const r = await pb.send<{ nota: string[] }>(`/api/espacios/pedidos/${p.id}/nota`, { method: "POST", body: fd, requestKey: null });
+        p.nota = r.nota;
+        aviso("Nota adjuntada");
+        await dibujar();
+      } catch (er) {
+        fallo(er);
+      }
     });
   }
 
@@ -643,23 +811,18 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       return;
     }
     try {
-      const [ped, cfg, espacios, usuarios] = await Promise.all([
+      [p, cfg, sedes, espacios, usuarios] = await Promise.all([
         pb.collection("esp_pedidos").getOne<Pedido>(id, { requestKey: "pedido" }),
         configuracion(),
+        listaSedes(),
         listaEspacios(),
         listaUsuarios(),
       ]);
-      p = ped;
-      cfgOrganismo = cfg.organismo || "Secretaría de Deportes y Recreación";
-      cfgLugar = cfg.lugar_convenio ?? "";
-      cacheEspacios = espacios;
-      cacheUsuarios = usuarios;
-      disp = await consultarDisp();
       await dibujar();
-      if (new URLSearchParams(location.search).get("nuevo")) aviso(`Pedido N° ${p.numero} cargado`);
+      if (new URLSearchParams(location.search).get("nuevo")) aviso(`Pedido ${codigoCorto(p.numero)} cargado`);
     } catch (e) {
       const st = (e as { status?: number })?.status;
-      zona.innerHTML = `<div class="card pad">${st === 404 ? "Ese pedido no existe o no lo podés ver." : "No se pudo abrir el pedido: " + esc(mensajeDeError(e))} <a href="/pedidos/">Volver a pedidos</a></div>`;
+      zona.innerHTML = `<div class="card pad">${st === 404 ? "Ese pedido no existe o no lo podés ver." : "No se pudo abrir el pedido: " + esc(mensajeDeError(e))} <a href="/">Volver al inicio</a></div>`;
     }
   }
 

@@ -9,6 +9,7 @@
  *   admin        todo, incluidos los usuarios
  *   director     todo lo operativo, configuración, espacios, reabrir y borrar
  *   equipo       evalúa, carga, avisa, controla
+ *   mesa         mesa de entrada: carga pedidos y dice cómo van
  *   responsable  ve sus espacios y carga sus actividades fijas
  *   autoridad    ve todo, no cambia nada
  *   integracion  cuenta de servicio (no usa las pantallas)
@@ -33,18 +34,24 @@ const en = (lista: Rol[]) => {
 
 /** Evalúa, carga y cambia pedidos. */
 export const puedeGestionar = () => en(["admin", "director", "equipo"]);
+/** Carga pedidos que llegan por nota, teléfono o en persona. */
+export const puedeCargar = () => en(["admin", "director", "equipo", "mesa"]);
 /** Espacios, sedes, configuración, reabrir y borrar. */
 export const esDireccion = () => en(["admin", "director"]);
 /** Usuarios. */
 export const esAdmin = () => en(["admin"]);
 /** Ve todos los pedidos (aunque no los cambie). */
 export const veTodo = () => en(["admin", "director", "equipo", "autoridad"]);
+/** Puede abrir la lista de pedidos (la mesa, sin las contraprestaciones). */
+export const vePedidos = () => en(["admin", "director", "equipo", "autoridad", "mesa"]);
+export const esMesa = () => en(["mesa"]);
 export const esResponsable = () => en(["responsable"]);
 
 export const NOMBRE_ROL: Record<Rol, string> = {
   admin: "Administrador",
   director: "Dirección",
   equipo: "Equipo de préstamos",
+  mesa: "Mesa de entrada",
   responsable: "Responsable de espacio",
   autoridad: "Autoridad (solo mira)",
   integracion: "Integración (cuenta de servicio)",
@@ -53,19 +60,22 @@ export const NOMBRE_ROL: Record<Rol, string> = {
 export const AYUDA_ROL: Record<Rol, string> = {
   admin: "Todo, incluidos los usuarios.",
   director: "Todo lo operativo: espacios, configuración, reabrir y borrar pedidos.",
-  equipo: "Evalúa los pedidos, avisa a las instituciones y controla convenios y tareas.",
-  responsable: "Ve el calendario y los pedidos aprobados de sus espacios, y carga sus actividades fijas.",
+  equipo: "Evalúa los pedidos, avisa a las instituciones y controla comodatos, contraprestaciones y tareas.",
+  mesa: "Carga los pedidos que llegan por nota o en persona y dice cómo van. No ve contraprestaciones ni necesidades.",
+  responsable: "Ve el calendario, carga las actividades fijas de sus espacios, lo que falta en su sede y cómo devolvieron el lugar.",
   autoridad: "Ve todo, no cambia nada.",
   integracion: "Para conectar esta plataforma con otro sistema. Solo lectura.",
 };
 
 /**
  * Saca de la pantalla lo que esta persona no puede usar. Se marca en el HTML
- * con data-solo="gestion" | "direccion" | "admin" | "todo" | "responsable".
+ * con data-solo="gestion" | "carga" | "pedidos" | "direccion" | "admin" | "todo" | "responsable".
  */
 export function aplicarPermisos(raiz: ParentNode = document): void {
   const permitido: Record<string, boolean> = {
     gestion: puedeGestionar(),
+    carga: puedeCargar(),
+    pedidos: vePedidos(),
     direccion: esDireccion(),
     admin: esAdmin(),
     todo: veTodo(),

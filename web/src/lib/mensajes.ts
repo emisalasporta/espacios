@@ -1,9 +1,7 @@
 /**
- * Mensajes listos para mandar por WhatsApp o correo.
- *
- * La plataforma NO manda nada sola: arma el texto y el enlace, y una persona
- * del equipo lo revisa y lo manda desde su teléfono. Después marca "avisado".
- * Funciones puras: se prueban sin pantalla.
+ * Teléfonos, enlaces y avisos a los profes. Los mensajes a la institución los
+ * arma el servidor (pb_hooks/lib_mensajes.js): son los mismos del correo
+ * automático. Funciones puras: se prueban sin pantalla.
  */
 import type { Actividad, Pedido } from "./pocketbase";
 
@@ -66,12 +64,16 @@ export function enlaceSeguimiento(origen: string, codigo: string): string {
   return `${origen.replace(/\/$/, "")}/seguimiento/?c=${encodeURIComponent(codigo)}`;
 }
 
+/** Enlace para llamar desde el teléfono, o "" si no hay número. */
+export function enlaceLlamar(telefono?: string | null): string {
+  const t = String(telefono ?? "").replace(/[^\d+]/g, "");
+  return t.length >= 6 ? `tel:${t}` : "";
+}
+
 export type Datos = {
   organismo: string;
   espacio: string;
   sede?: string;
-  seguimiento: string;
-  lugar_convenio?: string;
 };
 
 function primerNombre(nombre: string): string {
@@ -80,80 +82,6 @@ function primerNombre(nombre: string): string {
 
 function lugar(d: Datos): string {
   return d.sede ? `${d.espacio} (${d.sede})` : d.espacio;
-}
-
-/** El mensaje a la institución según cómo quedó el pedido. */
-export function mensajeInstitucion(p: Pedido, d: Datos): { asunto: string; texto: string } {
-  const hola = `Hola ${primerNombre(p.solicitante_nombre)}, te escribimos de la ${d.organismo} por el pedido N° ${p.numero} («${p.titulo}», ${lugar(d)}, ${cuando(p)}).`;
-  const ver = `Podés ver cómo va en: ${d.seguimiento}`;
-  const asunto = `Pedido N° ${p.numero}: ${p.titulo}`;
-  const contra = p.contra_exenta ? "" : (p.contra_detalle ?? "").trim();
-  const partes: string[] = [hola];
-
-  switch (p.estado) {
-    case "pendiente":
-    case "evaluacion":
-      partes.push(
-        p.responder_antes
-          ? `Lo recibimos y lo estamos evaluando. Te respondemos antes del ${diaCorto(p.responder_antes)}.`
-          : "Lo recibimos y lo estamos evaluando.",
-      );
-      break;
-    case "viable":
-      partes.push("Se puede hacer.");
-      if (contra) {
-        partes.push(
-          `Para confirmarlo falta firmar el convenio${p.convenio_vence ? ` antes del ${diaCorto(p.convenio_vence)}` : ""}${
-            d.lugar_convenio ? ` en ${d.lugar_convenio}` : ""
-          }.`,
-        );
-        partes.push(`Como contraprestación se pide: ${contra}`);
-        if (p.contra_entrega_vence) partes.push(`Se entrega hasta el ${diaCorto(p.contra_entrega_vence)}.`);
-      }
-      break;
-    case "aprobado":
-      partes.push("Está aprobado. ¡Gracias!");
-      if (contra && !p.contra_entregada) {
-        partes.push(
-          `Te recordamos la contraprestación: ${contra}${
-            p.contra_entrega_vence ? ` (hasta el ${diaCorto(p.contra_entrega_vence)})` : ""
-          }.`,
-        );
-      }
-      break;
-    case "inviable":
-      partes.push("Lamentablemente no lo podemos hacer en esa fecha.");
-      if (p.motivo) partes.push(`Motivo: ${p.motivo.trim()}`);
-      if (p.alternativa) partes.push(`Te proponemos: ${p.alternativa.trim()}`);
-      break;
-    case "cancelado":
-      partes.push("El pedido quedó cancelado.");
-      if (p.motivo) partes.push(`Motivo: ${p.motivo.trim()}`);
-      break;
-  }
-  partes.push(ver);
-  return { asunto, texto: partes.join("\n\n") };
-}
-
-/** Recordatorio de firma o de entrega. */
-export function recordatorio(p: Pedido, d: Datos, que: "convenio" | "entrega"): string {
-  const hola = `Hola ${primerNombre(p.solicitante_nombre)}, te escribimos de la ${d.organismo} por el pedido N° ${p.numero} («${p.titulo}», ${cuando(p)}).`;
-  if (que === "convenio") {
-    return [
-      hola,
-      `Te recordamos que para confirmarlo falta firmar el convenio${
-        p.convenio_vence ? ` antes del ${diaCorto(p.convenio_vence)}` : ""
-      }${d.lugar_convenio ? ` en ${d.lugar_convenio}` : ""}.`,
-      d.seguimiento,
-    ].join("\n\n");
-  }
-  return [
-    hola,
-    `Te recordamos la contraprestación: ${(p.contra_detalle ?? "").trim()}${
-      p.contra_entrega_vence ? ` (hasta el ${diaCorto(p.contra_entrega_vence)})` : ""
-    }.`,
-    d.seguimiento,
-  ].join("\n\n");
 }
 
 /** Aviso al responsable de un taller o actividad que se pisa con el evento. */

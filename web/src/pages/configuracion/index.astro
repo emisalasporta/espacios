@@ -1,7 +1,7 @@
 ---
 /**
- * Configuración (solo la dirección): plazos, datos de contacto, el enlace y
- * el QR del formulario, feriados, sugerencias de contraprestación y, para el
+ * Configuración (solo la dirección): plazos, contacto, el formulario y lo que
+ * se ofrece, contraprestación, comodato, correos, feriados y, para el
  * administrador, las personas que entran a la plataforma.
  */
 import AppLayout from "../../layouts/AppLayout.astro";
@@ -12,9 +12,11 @@ import AppLayout from "../../layouts/AppLayout.astro";
   <div id="todo" class="hidden">
     <div class="tabs" role="tablist">
       <button type="button" data-tab="parametros" class="active">Plazos y contacto</button>
-      <button type="button" data-tab="formulario">Formulario y QR</button>
+      <button type="button" data-tab="formulario">Formulario</button>
+      <button type="button" data-tab="sugerencias">Contraprestación</button>
+      <button type="button" data-tab="comodato">Comodato</button>
+      <button type="button" data-tab="correos">Correos</button>
       <button type="button" data-tab="feriados">Feriados</button>
-      <button type="button" data-tab="sugerencias">Contraprestaciones</button>
       <button type="button" data-tab="usuarios" data-solo="admin">Usuarios</button>
     </div>
 
@@ -28,25 +30,36 @@ import AppLayout from "../../layouts/AppLayout.astro";
 
     <section class="tabpane hidden" data-pane="formulario">
       <div class="card pad" style="max-width:760px">
-        <p style="margin-top:0">Este es el enlace que se comparte con clubes, escuelas e instituciones. No necesitan usuario.</p>
-        <div class="copiar"><input id="enlace-form" readonly /><button class="btn" type="button" id="copiar-enlace">Copiar</button></div>
-        <div class="qr" style="margin-top:16px">
+        <div class="qr">
           <canvas id="qr"></canvas>
           <div>
-            <p class="nota" style="margin-top:0">Para imprimir en carteles o mandar como imagen.</p>
-            <button class="btn" type="button" id="bajar-qr">Descargar el QR</button>
-            <a class="btn btn-ghost" id="abrir-form" target="_blank" rel="noopener">Abrir el formulario</a>
+            <p style="margin:0 0 10px">Es el enlace para compartir con las instituciones. No necesitan usuario.</p>
+            <div class="copiar"><input id="enlace-form" readonly aria-label="Enlace del formulario" /><button class="btn btn-ghost" type="button" id="copiar-enlace">Copiar</button></div>
+            <div class="caja-botones">
+              <a class="btn btn-primary" href="/imprimir/?tipo=cartel" target="_blank" rel="noopener">Imprimir el cartel</a>
+              <button class="btn btn-ghost" type="button" id="bajar-qr">Descargar el QR</button>
+              <a class="btn btn-ghost" id="abrir-form" target="_blank" rel="noopener">Abrir</a>
+            </div>
           </div>
         </div>
       </div>
+      <form id="f-form" class="card pad" style="max-width:760px;margin-top:16px" novalidate>
+        <div class="sub-titulo" style="margin-top:0">Qué pueden pedir</div>
+        <p class="nota" style="margin:0 0 10px">Destildá lo que hoy no pueden ofrecer: deja de aparecer en el formulario.</p>
+        <div class="editable" id="lista-nec"></div>
+        <button class="btn btn-sm btn-ghost" type="button" id="sumar-nec">Agregar otra cosa</button>
+        <label class="field" style="margin-top:18px"><span>Condiciones de uso</span><textarea name="condiciones" rows="9" maxlength="6000"></textarea><small>Un renglón por condición. Quien pide tiene que aceptarlas.</small></label>
+        <div class="login-error hidden" data-error role="alert"></div>
+        <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="submit">Guardar</button></div>
+      </form>
     </section>
 
     <section class="tabpane hidden" data-pane="feriados">
       <div class="card pad" style="max-width:760px">
-        <p style="margin-top:0" class="nota">No cuentan como días hábiles para calcular el plazo de respuesta.</p>
+        <p style="margin-top:0" class="nota">No cuentan como días hábiles para responder. Están los nacionales de 2027 que ya fija la ley: sumá los provinciales y los puentes cuando se confirmen.</p>
         <div class="toolbar">
           <label class="field"><input type="date" id="nuevo-feriado" aria-label="Fecha del feriado" /></label>
-          <button class="btn" type="button" id="agregar-feriado">Agregar</button>
+          <button class="btn btn-ghost" type="button" id="agregar-feriado">Agregar</button>
         </div>
         <div class="filas" id="lista-feriados"></div>
         <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="button" id="guardar-feriados">Guardar feriados</button></div>
@@ -55,8 +68,34 @@ import AppLayout from "../../layouts/AppLayout.astro";
 
     <section class="tabpane hidden" data-pane="sugerencias">
       <form id="f-sug" class="card pad" style="max-width:760px" novalidate>
-        <p style="margin-top:0" class="nota">Cuando llega un pedido, se propone esta contraprestación según el tipo de institución. Siempre se puede cambiar en cada pedido. Vacío: no se propone nada.</p>
-        <div id="campos-sug"></div>
+        <label class="field" style="max-width:340px"><span>Qué parte del valor se pide (%)</span><input type="number" name="porcentaje_contra" min="0" max="100" step="1" required /><small>Sobre lo que costaría alquilar el espacio esas horas.</small></label>
+        <div class="sub-titulo">Sugerencias según quién pide</div>
+        <p class="nota" style="margin:0 0 10px">Aparecen escritas al evaluar y se pueden cambiar. Vacío: no se sugiere nada.</p>
+        <div class="form-grid" id="campos-sug"></div>
+        <div class="login-error hidden" data-error role="alert"></div>
+        <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="submit">Guardar</button></div>
+      </form>
+    </section>
+
+    <section class="tabpane hidden" data-pane="comodato">
+      <form id="f-com" class="card pad" style="max-width:860px" novalidate>
+        <div class="disp warn" id="com-aviso" style="margin:0 0 16px"><p>Este modelo lo tiene que revisar el área legal antes de usarlo.</p></div>
+        <label class="field"><span>Texto del comodato</span><textarea name="comodato_texto" rows="22" maxlength="20000"></textarea><small>El primer renglón es el título. Lo que va entre llaves se completa solo.</small></label>
+        <details style="margin-top:10px"><summary>Qué se completa solo</summary><dl class="dl" id="palabras" style="margin-top:8px"></dl></details>
+        <div class="opciones">
+          <label class="chk"><input type="checkbox" name="comodato_revisado" data-bool /> Ya lo revisó el área legal</label>
+          <label class="chk"><input type="checkbox" name="comodato_inventariables" data-bool /> Nombrar los bienes con número de inventario</label>
+        </div>
+        <div class="login-error hidden" data-error role="alert"></div>
+        <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="submit">Guardar</button></div>
+      </form>
+    </section>
+
+    <section class="tabpane hidden" data-pane="correos">
+      <form id="f-cor" class="card pad" style="max-width:760px" novalidate>
+        <div id="cor-estado"></div>
+        <label class="field" style="margin-top:16px"><span>A quién avisarle del equipo</span><input name="correo_avisos" maxlength="500" placeholder="correo@ejemplo.com, otro@ejemplo.com" /><small>Reciben cada pedido nuevo que entra por el formulario y el resumen de los lunes. Separados por coma.</small></label>
+        <div class="opciones"><label class="chk"><input type="checkbox" name="resumen_semanal" data-bool /> Mandar cada lunes el resumen de la semana al encargado de cada sede</label></div>
         <div class="login-error hidden" data-error role="alert"></div>
         <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="submit">Guardar</button></div>
       </form>
@@ -64,7 +103,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
 
     <section class="tabpane hidden" data-pane="usuarios" data-solo="admin">
       <div class="toolbar">
-        <label class="chk" style="margin:0"><input type="checkbox" id="ver-inactivos" /> Mostrar los dados de baja</label>
+        <label class="chk chico"><input type="checkbox" id="ver-inactivos" /> Mostrar los dados de baja</label>
         <span class="empuja"></span>
         <button class="btn btn-primary" type="button" id="nuevo-usuario">Nueva persona</button>
       </div>
@@ -75,11 +114,12 @@ import AppLayout from "../../layouts/AppLayout.astro";
 
 <script>
   import QRCode from "qrcode";
-  import { pb, type Config, type Rol, type Usuario } from "../../lib/pocketbase";
+  import { pb, type Config, type OpcionNecesidad, type Rol, type Usuario } from "../../lib/pocketbase";
   import { requiereSesion, esDireccion, esAdmin, usuarioActual, NOMBRE_ROL, AYUDA_ROL, aplicarPermisos } from "../../lib/auth";
   import { aviso, esc, fecha, iniciales, colorDe, mensajeDeError, nombreDia } from "../../lib/ui";
   import { TIPOS_INSTITUCION } from "../../lib/catalogos";
   import { refrescar } from "../../lib/datos";
+  import { PALABRAS } from "../../lib/comodato";
   import { abrirModal, campo, valores } from "../../lib/modal";
 
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -118,11 +158,13 @@ import AppLayout from "../../layouts/AppLayout.astro";
       ${campo("Nombre del organismo", `<input name="organismo" required maxlength="150" value="${esc(cfg.organismo)}"/>`, "Firma los mensajes a las instituciones.", true)}
       ${campo("Teléfono de contacto", `<input name="contacto_telefono" maxlength="40" value="${esc(cfg.contacto_telefono ?? "")}"/>`, "Lo ven las instituciones.")}
       ${campo("Correo de contacto", `<input type="email" name="contacto_email" maxlength="150" value="${esc(cfg.contacto_email ?? "")}"/>`, "Lo ven las instituciones.")}
-      ${campo("Dónde se firma el convenio", `<input name="lugar_convenio" maxlength="300" value="${esc(cfg.lugar_convenio ?? "")}" placeholder="Ej.: Secretaría, Av. Belgrano 1234, de 8 a 13"/>`, "Va en el mensaje cuando el pedido es viable.", true)}
-      ${n("dias_anticipacion", "Días de anticipación", "Con cuánto tiempo hay que pedir. Si piden con menos, se avisa pero se recibe igual.", 0, 365)}
-      ${n("dias_habiles_respuesta", "Días hábiles para responder", "Plazo del equipo para contestar.", 1, 60)}
-      ${n("dias_firma_convenio", "Días para firmar el convenio", "Desde que se marca viable.", 1, 60)}
-      ${n("dias_entrega_antes", "Días antes para la contraprestación", "Cuántos días antes del evento se entrega.", 0, 60)}`;
+      ${campo("Dónde se firma el comodato", `<input name="lugar_convenio" maxlength="300" value="${esc(cfg.lugar_convenio ?? "")}" placeholder="Lugar, dirección y horario"/>`, "Va en el aviso cuando se aprueba.", true)}
+      ${n("dias_anticipacion", "Anticipación para pedir (días)", "Si piden con menos, se avisa y se recibe igual.", 0, 365)}
+      ${n("dias_habiles_respuesta", "Plazo para responder (días hábiles)", "", 1, 60)}
+      ${n("dias_firma_convenio", "Plazo para firmar el comodato (días)", "Desde que se aprueba.", 1, 60)}
+      ${n("dias_seguro_antes", "Presentar el seguro (días antes)", "", 0, 60)}
+      ${n("dias_entrega_antes", "Entregar la contraprestación (días antes)", "", 0, 60)}
+      ${n("dias_aviso", "Avisar en el Inicio (días antes de que venza)", "", 0, 60)}`;
     const f = $<HTMLFormElement>("f-param");
     f.addEventListener("submit", async (ev) => {
       ev.preventDefault();
@@ -136,6 +178,8 @@ import AppLayout from "../../layouts/AppLayout.astro";
           dias_habiles_respuesta: Number(v.dias_habiles_respuesta),
           dias_firma_convenio: Number(v.dias_firma_convenio),
           dias_entrega_antes: Number(v.dias_entrega_antes),
+          dias_seguro_antes: Number(v.dias_seguro_antes),
+          dias_aviso: Number(v.dias_aviso),
         } as Partial<Config>);
         aviso("Configuración guardada");
       } catch (e) {
@@ -168,6 +212,96 @@ import AppLayout from "../../layouts/AppLayout.astro";
     const canvas = $<HTMLCanvasElement>("qr");
     QRCode.toCanvas(canvas, url, { width: 220, margin: 1, color: { dark: "#222a59", light: "#ffffff" } }).catch(() => {
       canvas.replaceWith(Object.assign(document.createElement("p"), { className: "nota", textContent: "No se pudo dibujar el QR acá. Usá «Descargar el QR»." }));
+    });
+
+    // Lo que se puede pedir: tildar, renombrar, sumar y sacar.
+    const zona = $("lista-nec");
+    const renglon = (n: OpcionNecesidad) => {
+      const d = document.createElement("div");
+      d.className = "renglon-editable";
+      d.dataset.clave = n.clave;
+      d.innerHTML = `<input type="checkbox" ${n.activa !== false ? "checked" : ""} aria-label="Se ofrece"/><input type="text" maxlength="80" value="${esc(n.nombre)}" aria-label="Nombre"/><button class="btn btn-sm btn-ghost" type="button">Quitar</button>`;
+      d.querySelector("button")!.addEventListener("click", () => d.remove());
+      zona.append(d);
+      return d;
+    };
+    for (const n of cfg.necesidades ?? []) renglon(n);
+    $("sumar-nec").addEventListener("click", () => renglon({ clave: "", nombre: "" }).querySelector<HTMLInputElement>("input[type=text]")!.focus());
+    const f = $<HTMLFormElement>("f-form");
+    (f.elements.namedItem("condiciones") as HTMLTextAreaElement).value = cfg.condiciones ?? "";
+    f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      errorEn(f);
+      const necesidades = [...zona.querySelectorAll<HTMLElement>("[data-clave]")]
+        .map((d) => ({ clave: d.dataset.clave!, nombre: d.querySelector<HTMLInputElement>("input[type=text]")!.value.trim(), activa: d.querySelector<HTMLInputElement>("input[type=checkbox]")!.checked }))
+        .filter((n) => n.nombre);
+      try {
+        await guardarConfig({ necesidades, condiciones: (f.elements.namedItem("condiciones") as HTMLTextAreaElement).value.trim() });
+        zona.innerHTML = "";
+        for (const n of cfg.necesidades) renglon(n);
+        aviso("Formulario guardado");
+      } catch (e) {
+        errorEn(f, mensajeDeError(e));
+      }
+    });
+  }
+
+  /* ── Comodato ── */
+  function comodato() {
+    const f = $<HTMLFormElement>("f-com");
+    const texto = f.elements.namedItem("comodato_texto") as HTMLTextAreaElement;
+    const revisado = f.elements.namedItem("comodato_revisado") as HTMLInputElement;
+    const inventario = f.elements.namedItem("comodato_inventariables") as HTMLInputElement;
+    texto.value = cfg.comodato_texto ?? "";
+    revisado.checked = !!cfg.comodato_revisado;
+    inventario.checked = !!cfg.comodato_inventariables;
+    const pintar = () => $("com-aviso").classList.toggle("hidden", !!cfg.comodato_revisado);
+    pintar();
+    $("palabras").innerHTML = Object.entries(PALABRAS).map(([k, v]) => `<div><dt>{${esc(k)}}</dt><dd>${esc(v)}</dd></div>`).join("");
+    f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      errorEn(f);
+      if (texto.value.trim().length < 50) return errorEn(f, "El texto del comodato quedó vacío.");
+      try {
+        await guardarConfig({ comodato_texto: texto.value.trim(), comodato_revisado: revisado.checked, comodato_inventariables: inventario.checked });
+        pintar();
+        aviso("Comodato guardado");
+      } catch (e) {
+        errorEn(f, mensajeDeError(e));
+      }
+    });
+  }
+
+  /* ── Correos ── */
+  async function correos() {
+    const f = $<HTMLFormElement>("f-cor");
+    const avisos = f.elements.namedItem("correo_avisos") as HTMLInputElement;
+    const semanal = f.elements.namedItem("resumen_semanal") as HTMLInputElement;
+    avisos.value = cfg.correo_avisos ?? "";
+    semanal.checked = !!cfg.resumen_semanal;
+    f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      errorEn(f);
+      try {
+        await guardarConfig({ correo_avisos: avisos.value, resumen_semanal: semanal.checked });
+        avisos.value = cfg.correo_avisos ?? "";
+        aviso("Correos guardados");
+      } catch (e) {
+        errorEn(f, mensajeDeError(e));
+      }
+    });
+    const s = await pb.send<{ correo: boolean; remitente: string }>("/api/espacios/sistema", { method: "GET", requestKey: null });
+    $("cor-estado").innerHTML = s.correo
+      ? `<div class="disp good" style="margin:0"><b>El correo automático está prendido</b><p>Sale desde ${esc(s.remitente)} cuando entra un pedido, cuando pasa a evaluación y cuando se aprueba. Si es inviable no se escribe: se llama.</p></div>
+         <button class="btn btn-sm btn-ghost" type="button" id="probar-correo" style="margin-top:10px">Mandarme una prueba</button>`
+      : `<div class="disp warn" style="margin:0"><b>El correo automático está apagado</b><p>Falta conectar una cuenta de correo en el servidor. Mientras tanto, cada aviso queda escrito en la ficha para mandarlo por WhatsApp o correo.</p></div>`;
+    document.getElementById("probar-correo")?.addEventListener("click", async () => {
+      try {
+        const r = await pb.send<{ para: string }>("/api/espacios/correo-prueba", { method: "POST" });
+        aviso(`En un minuto te llega a ${r.para}`);
+      } catch (e) {
+        aviso(mensajeDeError(e), "error");
+      }
     });
   }
 
@@ -217,15 +351,17 @@ import AppLayout from "../../layouts/AppLayout.astro";
       .map(([k, nombre]) => campo(nombre, `<textarea name="${esc(k)}" rows="2" maxlength="1000">${esc(s[k] ?? "")}</textarea>`))
       .join("");
     const f = $<HTMLFormElement>("f-sug");
+    (f.elements.namedItem("porcentaje_contra") as HTMLInputElement).value = String(cfg.porcentaje_contra ?? 50);
     f.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       errorEn(f);
       const v = valores(f);
       const limpio: Record<string, string> = {};
-      for (const [k, t] of Object.entries(v)) if (typeof t === "string" && t.trim()) limpio[k] = t.trim();
+      if (!f.checkValidity()) return errorEn(f, "El porcentaje va de 0 a 100.");
+      for (const [k, t] of Object.entries(v)) if (k !== "porcentaje_contra" && typeof t === "string" && t.trim()) limpio[k] = t.trim();
       try {
-        await guardarConfig({ sugerencias_contra: limpio });
-        aviso("Sugerencias guardadas");
+        await guardarConfig({ sugerencias_contra: limpio, porcentaje_contra: Number(v.porcentaje_contra) });
+        aviso("Contraprestación guardada");
       } catch (e) {
         errorEn(f, mensajeDeError(e));
       }
@@ -314,7 +450,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     $("lista-usuarios").innerHTML =
       filas
         .map(
-          (u) => `<button type="button" class="fila" data-id="${esc(u.id)}" style="width:100%;text-align:left;background:none;border:0;cursor:pointer">
+          (u) => `<button type="button" class="fila boton" data-id="${esc(u.id)}">
             <span class="avatar" style="background:${colorDe(u.id)}">${esc(iniciales(u.nombre))}</span>
             <span class="txt"><b>${esc(u.nombre)}</b><span>${esc(u.email)}${u.telefono ? " · " + esc(u.telefono) : ""}</span></span>
             <span class="lado"><span class="pill ${u.activo ? "info" : "neutral"}">${esc(u.activo ? NOMBRE_ROL[u.rol] : "De baja")}</span>${
@@ -340,6 +476,8 @@ import AppLayout from "../../layouts/AppLayout.astro";
     feriadosPantalla();
     sugerencias();
     formulario();
+    comodato();
+    correos().catch((e) => aviso(mensajeDeError(e), "error"));
     if (esAdmin()) {
       $("ver-inactivos").addEventListener("change", usuarios);
       $("nuevo-usuario").addEventListener("click", () => modalUsuario());

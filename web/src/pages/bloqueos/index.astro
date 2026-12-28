@@ -19,7 +19,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
   import { pb, type Bloqueo, type Espacio } from "../../lib/pocketbase";
   import { requiereSesion, puedeGestionar } from "../../lib/auth";
   import { aviso, esc, fecha, hoyInput, mensajeDeError } from "../../lib/ui";
-  import { casillas } from "../../lib/catalogos";
+  import { casillas, opcionesHora } from "../../lib/catalogos";
   import { listaEspacios, nombreEspacio } from "../../lib/datos";
   import { abrirModal, campo, valores } from "../../lib/modal";
 
@@ -41,8 +41,8 @@ import AppLayout from "../../layouts/AppLayout.astro";
         ${campo("Qué pasa", `<input name="titulo" required minlength="2" maxlength="150" value="${esc(b?.titulo ?? "")}" placeholder="Ej.: Arreglo del piso"/>`, "", true)}
         ${campo("Desde el día", `<input type="date" name="desde" required value="${esc(b?.desde ?? hoyInput())}"/>`)}
         ${campo("Hasta el día", `<input type="date" name="hasta" required value="${esc(b?.hasta ?? "")}"/>`)}
-        ${campo("Desde la hora", `<input type="time" name="hora_inicio" value="${esc(b?.hora_inicio ?? "")}"/>`, "Vacío: todo el día.")}
-        ${campo("Hasta la hora", `<input type="time" name="hora_fin" value="${esc(b?.hora_fin ?? "")}"/>`)}
+        ${campo("Desde la hora", `<select name="hora_inicio">${opcionesHora(b?.hora_inicio, "Todo el día")}</select>`)}
+        ${campo("Hasta la hora", `<select name="hora_fin">${opcionesHora(b?.hora_fin, "Todo el día")}</select>`)}
         ${campo("Motivo o detalle", `<input name="motivo" maxlength="500" value="${esc(b?.motivo ?? "")}"/>`, "", true)}
       </div>
       ${[...porSede.entries()]
@@ -95,7 +95,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
         const cuerpo = `<span class="txt"><b>${esc(b.titulo)}</b><span>${esc(dias)}, ${esc(horas)} · ${esc(lugares)}${b.motivo ? " · " + esc(b.motivo) : ""}</span></span>
           <span class="lado">${b.hasta < hoy ? `<span class="pill neutral">Pasado</span>` : b.desde <= hoy ? `<span class="pill bad">Ahora</span>` : `<span class="pill warn">Próximo</span>`}</span>`;
         return puedeGestionar()
-          ? `<button type="button" class="fila" data-id="${esc(b.id)}" style="width:100%;text-align:left;background:none;border:0;cursor:pointer">${cuerpo}</button>`
+          ? `<button type="button" class="fila boton" data-id="${esc(b.id)}">${cuerpo}</button>`
           : `<div class="fila">${cuerpo}</div>`;
       })
       .join("");

@@ -1,0 +1,108 @@
+---
+/**
+ * Lo que se imprime:
+ *   ?tipo=comodato&id=…     el contrato, armado con los datos del pedido
+ *   ?tipo=constancia&id=…   que cumplieron con todo (sin decir con qué)
+ *   ?tipo=cartel            el QR del formulario para pegar en la mesa y los polis
+ * El texto se puede corregir en la misma hoja antes de imprimir.
+ */
+import ImprimirLayout from "../../layouts/ImprimirLayout.astro";
+---
+
+<ImprimirLayout titulo="Imprimir">
+  <div class="toolbar no-imprimir" id="barra">
+    <span class="nota" id="ayuda" style="margin:0"></span>
+    <span class="empuja"></span>
+    <button class="btn btn-primary" type="button" id="imprimir" disabled>Imprimir</button>
+  </div>
+  <article class="hoja" id="hoja"><div class="vacio">Cargando…</div></article>
+</ImprimirLayout>
+
+<script>
+  import QRCode from "qrcode";
+  import { pb, type Config, type Pedido } from "../../lib/pocketbase";
+  import { requiereSesion } from "../../lib/auth";
+  import { esc, fechaLarga, hoyInput, mensajeDeError } from "../../lib/ui";
+  import { codigoCorto } from "../../lib/catalogos";
+  import { configuracion, listaEspacios } from "../../lib/datos";
+  import { cuando } from "../../lib/mensajes";
+  import { completarComodato } from "../../lib/comodato";
+
+  const hoja = document.getElementById("hoja")!;
+  const ayuda = document.getElementById("ayuda")!;
+  const boton = document.getElementById("imprimir") as HTMLButtonElement;
+  const q = new URLSearchParams(location.search);
+  const tipo = q.get("tipo") ?? "";
+
+  const membrete = (cfg: Config, derecha = "") => `<header class="membrete">
+      <span class="barras" aria-hidden="true"><i style="background:#222a59"></i><i style="background:#3259b1"></i><i style="background:#6297ce"></i><i style="background:#bfc440"></i><i style="background:#e77dbb"></i><i style="background:#669e98"></i></span>
+      <div><b>${esc(cfg.organismo)}</b><span>Ministerio de Cultura, Turismo y Deporte · Catamarca</span></div>${derecha ? `<span class="cod">${esc(derecha)}</span>` : ""}</header>`;
+  const firmas = (a: string, b: string) => `<div class="firmas"><div>${esc(a)}</div><div>${esc(b)}</div></div>`;
+
+  async function pedidoYLugar() {
+    const [p, espacios] = await Promise.all([pb.collection("esp_pedidos").getOne<Pedido>(q.get("id") ?? "", { requestKey: null }), listaEspacios()]);
+    const e = espacios.find((x) => x.id === p.espacio);
+    return { p, espacio: e?.nombre ?? "", sede: e?.expand?.sede?.nombre ?? "" };
+  }
+
+  async function comodato(cfg: Config) {
+    const { p, espacio, sede } = await pedidoYLugar();
+    document.title = `Comodato ${codigoCorto(p.numero)}`;
+    const texto = completarComodato(cfg, p, espacio, sede, hoyInput());
+    const [titulo, ...resto] = texto.split("\n");
+    hoja.innerHTML = `${membrete(cfg, `Pedido ${codigoCorto(p.numero)}`)}
+      <div class="cuerpo" contenteditable="true" spellcheck="false"><h1>${esc(titulo)}</h1>${resto
+        .join("\n")
+        .split(/\n{2,}/)
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .map((x) => `<p>${esc(x).replace(/^([A-ZÁÉÍÓÚ ]{5,}\.)/, "<b>$1</b>").replace(/\n/g, "<br>")}</p>`)
+        .join("")}</div>
+      ${firmas("Por la Secretaría", "Por la Institución")}`;
+    ayuda.innerHTML = cfg.comodato_revisado
+      ? "Podés corregir el texto en la hoja antes de imprimir."
+      : `<b class="urg-vencido">Modelo sin revisar por el área legal.</b> Se cambia en Configuración › Comodato.`;
+  }
+
+  async function constancia(cfg: Config) {
+    const { p, espacio, sede } = await pedidoYLugar();
+    document.title = `Constancia ${codigoCorto(p.numero)}`;
+    if (p.estado !== "completado") throw new Error("La constancia se da cuando el pedido está completado.");
+    hoja.innerHTML = `${membrete(cfg, `Pedido ${codigoCorto(p.numero)}`)}
+      <div class="cuerpo" contenteditable="true" spellcheck="false"><h1>CONSTANCIA DE CUMPLIMIENTO</h1>
+        <p>La ${esc(cfg.organismo)} deja constancia de que <b>${esc(p.institucion_nombre)}</b> cumplió con todas las obligaciones del comodato por el uso de ${esc(espacio)}${sede ? `, en ${esc(sede)}` : ""}, para «${esc(p.titulo)}», ${esc(cuando(p))}.</p>
+        <p>Se extiende a pedido de la institución, en San Fernando del Valle de Catamarca, el ${esc(fechaLarga(hoyInput()))}.</p></div>
+      <div class="firmas una"><div>Por la Secretaría</div></div>`;
+    ayuda.textContent = "Podés corregir el texto en la hoja antes de imprimir.";
+  }
+
+  async function cartel(cfg: Config) {
+    const url = `${location.origin}/pedir/`;
+    document.title = "Cartel para pedir espacios";
+    const qr = await QRCode.toString(url, { type: "svg", margin: 0, color: { dark: "#222a59", light: "#ffffff" } });
+    hoja.classList.add("cartel");
+    hoja.innerHTML = `${membrete(cfg)}
+      <h1>¿Necesitás un espacio para tu evento?</h1>
+      <p class="bajada">Pedilo desde el celular. Es la forma más rápida.</p>
+      <div class="qr-grande">${qr}</div>
+      <p class="link">${esc(url.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</p>
+      <ol><li>Escaneá el código con la cámara.</li><li>Completá qué espacio, qué día y qué van a hacer.</li><li>Te respondemos dentro de ${cfg.dias_habiles_respuesta} días hábiles.</li></ol>
+      <p class="pie">Hacelo con al menos ${cfg.dias_anticipacion} días de anticipación.${cfg.contacto_telefono || cfg.contacto_email ? ` Consultas: ${esc([cfg.contacto_telefono, cfg.contacto_email].filter(Boolean).join(" · "))}` : ""}</p>`;
+    ayuda.textContent = "Hoja A4, para la mesa de entrada y cada sede.";
+  }
+
+  async function iniciar() {
+    try {
+      const cfg = await configuracion();
+      if (tipo === "comodato") await comodato(cfg);
+      else if (tipo === "constancia") await constancia(cfg);
+      else if (tipo === "cartel") await cartel(cfg);
+      else throw new Error("No sé qué imprimir.");
+      boton.disabled = false;
+    } catch (e) {
+      hoja.innerHTML = `<div class="vacio">${(e as { status?: number })?.status === 404 ? "Ese pedido no existe o no lo podés ver." : esc(mensajeDeError(e))}</div>`;
+    }
+  }
+  boton.addEventListener("click", () => window.print());
+  if (requiereSesion()) iniciar();
+</script>

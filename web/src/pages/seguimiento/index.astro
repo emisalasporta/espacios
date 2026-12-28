@@ -2,7 +2,7 @@
 /**
  * Seguimiento público de un pedido. Se entra con el enlace que se le dio a la
  * institución (lleva un código largo imposible de adivinar). Muestra solo lo
- * que le sirve a la institución: nada interno.
+ * que le sirve a la institución: nada interno, ni un «no» por escrito.
  */
 import PublicLayout from "../../layouts/PublicLayout.astro";
 ---
@@ -17,54 +17,44 @@ import PublicLayout from "../../layouts/PublicLayout.astro";
   import { cuando } from "../../lib/mensajes";
 
   type Seguimiento = {
-    numero: number;
+    codigo: string;
     titulo: string;
     institucion: string;
     espacio: string;
     sede: string;
+    direccion?: string;
     fecha_desde: string;
     fecha_hasta: string;
     hora_inicio: string;
     hora_fin: string;
-    estado: "recibido" | "evaluacion" | "viable" | "aprobado" | "inviable" | "cancelado";
+    estado: "recibido" | "evaluacion" | "aprobado" | "en_proceso" | "finalizado" | "completado" | "telefono";
     estado_texto: string;
     responder_antes?: string;
     organismo: string;
     contacto_telefono?: string;
     contacto_email?: string;
-    contraprestacion?: string;
-    convenio_firmado?: boolean;
-    convenio_vence?: string;
-    lugar_convenio?: string;
-    entrega_vence?: string;
-    motivo?: string;
-    alternativa?: string;
+    falta?: { que: string; hasta: string; donde: string }[];
   };
 
   const zona = document.getElementById("zona")!;
   const codigo = new URLSearchParams(location.search).get("c") ?? "";
 
   const PASOS = [
-    { clave: "recibido", texto: "Recibido" },
-    { clave: "evaluacion", texto: "En evaluación" },
-    { clave: "viable", texto: "Viable" },
-    { clave: "aprobado", texto: "Aprobado" },
+    { claves: ["recibido"], texto: "Recibido" },
+    { claves: ["evaluacion", "telefono"], texto: "En evaluación" },
+    { claves: ["aprobado", "en_proceso"], texto: "Aprobado" },
+    { claves: ["finalizado", "completado"], texto: "Realizado" },
   ];
 
   function pasos(estado: Seguimiento["estado"]): string {
-    const cerradoMal = estado === "inviable" || estado === "cancelado";
-    const actual = cerradoMal ? 1 : PASOS.findIndex((p) => p.clave === estado);
+    const actual = PASOS.findIndex((p) => p.claves.includes(estado));
     return `<div class="pasos">${PASOS.map((p, i) => {
-      if (cerradoMal && i === 1) return `<div class="mal">${estado === "inviable" ? "No se puede" : "Cancelado"}</div>`;
-      if (cerradoMal && i > 1) return `<div>${p.texto}</div>`;
-      const clase = i < actual || (i === actual && estado === "aprobado") ? "hecho" : i === actual ? "actual" : "";
-      return `<div class="${clase}">${p.texto}</div>`;
+      const hecho = i < actual || estado === "completado" || (i === actual && (estado === "aprobado" || estado === "finalizado"));
+      return `<div class="${hecho ? "hecho" : i === actual ? "actual" : ""}">${p.texto}</div>`;
     }).join("")}</div>`;
   }
 
-  function dato(nombre: string, valor: string): string {
-    return valor ? `<div><dt>${esc(nombre)}</dt><dd>${valor}</dd></div>` : "";
-  }
+  const dato = (nombre: string, valor: string) => (valor ? `<div><dt>${esc(nombre)}</dt><dd>${valor}</dd></div>` : "");
 
   async function iniciar() {
     if (!codigo) {
@@ -81,45 +71,24 @@ import PublicLayout from "../../layouts/PublicLayout.astro";
       }</p></div>`;
       return;
     }
-
-    const lugar = s.sede ? `${esc(s.espacio)} · ${esc(s.sede)}` : esc(s.espacio);
-    let pendiente = "";
-    if (s.estado === "viable" || s.estado === "aprobado") {
-      if (s.contraprestacion) {
-        pendiente += `<div class="caja"><h3>Lo que se pide a cambio</h3><p style="margin:0">${esc(s.contraprestacion)}</p>${
-          s.entrega_vence ? `<p class="nota">Se entrega hasta el <b>${esc(fecha(s.entrega_vence))}</b>.</p>` : ""
-        }</div>`;
-        if (!s.convenio_firmado) {
-          pendiente += `<div class="disp warn"><b>Falta firmar el convenio</b><p>${
-            s.convenio_vence ? `Hay tiempo hasta el <b>${esc(fecha(s.convenio_vence))}</b>.` : ""
-          }${s.lugar_convenio ? ` Se firma en ${esc(s.lugar_convenio)}.` : ""} Sin el convenio firmado el pedido no se confirma.</p></div>`;
-        }
-      }
-    }
-    let respuesta = "";
-    if (s.estado === "inviable" || s.estado === "cancelado") {
-      respuesta = `<div class="caja">${s.motivo ? `<h3>Motivo</h3><p style="margin:0">${esc(s.motivo)}</p>` : ""}${
-        s.alternativa ? `<p class="nota"><b>Te proponemos:</b> ${esc(s.alternativa)}</p>` : ""
-      }<div class="caja-botones"><a class="btn" href="/pedir/">Hacer otro pedido</a></div></div>`;
-    }
     const contacto = [s.contacto_telefono, s.contacto_email].filter(Boolean).map((x) => esc(x)).join(" · ");
-
+    const falta = (s.falta ?? [])
+      .map((f) => `<div class="control"><span class="punto" aria-hidden="true"></span><div class="txt"><b>${esc(f.que)}</b><span>${[f.hasta ? `hasta el ${esc(fecha(f.hasta))}` : "", esc(f.donde)].filter(Boolean).join(" · ")}</span></div></div>`)
+      .join("");
     zona.innerHTML = `
       <div class="card pad">
-        <div class="eyebrow">Pedido N° ${s.numero}</div>
-        <h2 style="margin:4px 0 2px">${esc(s.titulo)}</h2>
+        <div class="eyebrow">Pedido ${esc(s.codigo)}</div>
+        <h2 class="pub-titulo">${esc(s.titulo)}</h2>
         <div class="nota" style="margin:0">${esc(s.institucion)}</div>
         ${pasos(s.estado)}
-        <p style="margin:0 0 12px"><b>${esc(s.estado_texto)}</b>${
-          s.responder_antes ? ` Te respondemos antes del ${esc(fecha(s.responder_antes))}.` : ""
-        }</p>
+        <p style="margin:0 0 14px"><b>${esc(s.estado_texto)}</b>${s.responder_antes ? ` Te respondemos antes del ${esc(fecha(s.responder_antes))}.` : ""}</p>
+        ${falta ? `<div class="sub-titulo">Lo que falta de tu parte</div><div class="controles" style="margin-bottom:14px">${falta}</div>` : ""}
         <dl class="dl">
-          ${dato("Dónde", lugar)}
+          ${dato("Dónde", esc([s.espacio, s.sede, s.direccion].filter(Boolean).join(" · ")))}
           ${dato("Cuándo", esc(cuando(s)))}
         </dl>
       </div>
-      <div style="margin-top:16px">${pendiente}${respuesta}</div>
-      ${contacto ? `<p class="nota" style="text-align:center">¿Dudas? ${esc(s.organismo)}: ${contacto}</p>` : ""}`;
+      ${contacto ? `<p class="nota" style="text-align:center;margin-top:14px">Consultas: ${contacto}</p>` : ""}`;
   }
   iniciar();
 </script>

@@ -1,0 +1,152 @@
+---
+/**
+ * Lo que le hace falta a cada sede y al depósito central. De acá se elige qué
+ * pedir como contraprestación, y cuando lo traen se descuenta solo.
+ */
+import AppLayout from "../../layouts/AppLayout.astro";
+---
+
+<AppLayout titulo="Necesidades" subtitulo="De acá salen las contraprestaciones">
+  <div class="toolbar">
+    <label class="field"><select id="sede" aria-label="Dónde"></select></label>
+    <div class="filtros" id="vista" style="margin:0">
+      <button type="button" data-v="faltan" class="on">Lo que falta</button>
+      <button type="button" data-v="trajeron" data-solo="todo">Lo que ya trajeron</button>
+    </div>
+    <span class="empuja"></span>
+    <button class="btn btn-primary" type="button" id="nueva" data-solo="gestion responsable">Nueva necesidad</button>
+  </div>
+  <div id="lista" class="apilado"><div class="vacio">Cargando…</div></div>
+</AppLayout>
+
+<script>
+  import { pb, type Espacio, type Necesidad, type Pedido, type Recibido, type Sede } from "../../lib/pocketbase";
+  import { requiereSesion, puedeGestionar, esResponsable, usuarioActual, veTodo } from "../../lib/auth";
+  import { esc, enlace, fecha, mensajeDeError, montoARS } from "../../lib/ui";
+  import { codigoCorto } from "../../lib/catalogos";
+  import { listaEspacios, listaSedes } from "../../lib/datos";
+  import { faltan, ordenar } from "../../lib/contraprestacion";
+  import { modalNecesidad } from "../../lib/modales";
+
+  const lista = document.getElementById("lista")!;
+  const selSede = document.getElementById("sede") as HTMLSelectElement;
+  const vistas = document.getElementById("vista")!;
+  let vista = "faltan";
+  let sedes: Sede[] = [];
+  let espacios: Espacio[] = [];
+  let necesidades: Necesidad[] = [];
+  let recibidos: Recibido[] = [];
+  /** Necesidad → pedidos aprobados que ya la tienen comprometida. */
+  let pedidas = new Map<string, Pedido[]>();
+
+  const misSedes = () => {
+    if (puedeGestionar()) return sedes;
+    const yo = usuarioActual()!;
+    const ids = new Set(espacios.filter((e) => e.responsables.includes(yo.id)).map((e) => e.sede));
+    return sedes.filter((s) => ids.has(s.id));
+  };
+  const nombreSede = (id?: string) => (id ? (sedes.find((s) => s.id === id)?.nombre ?? "Sede dada de baja") : "Depósito central");
+  const puedeEditar = () => puedeGestionar() || esResponsable();
+
+  function fila(n: Necesidad): string {
+    const comprometida = pedidas.get(n.id) ?? [];
+    const detalle = [
+      n.clase === "variable" && n.recibido ? `faltan ${faltan(n)} de ${n.cantidad}` : `${n.cantidad || 1} ${(n.cantidad || 1) === 1 ? "unidad" : "unidades"}`,
+      n.valor ? `${montoARS(n.valor)} cada una` : "",
+      n.inventariable ? `inventario ${n.codigo_inventario || "sin número"}` : "",
+      n.detalle ?? "",
+    ].filter(Boolean).join(" · ");
+    const lado = n.cubierta
+      ? `<span class="pill good">Cubierta</span>`
+      : comprometida.length
+        ? `<span class="pill info">Pedida en ${comprometida.map((p) => codigoCorto(p.numero)).join(", ")}</span>`
+        : n.clase === "fija"
+          ? `<span class="pill ${n.prioridad === "alta" ? "warn" : "neutral"}">Prioridad ${esc((n.prioridad || "media").toLowerCase())}</span>`
+          : `<span class="pill bad">Hace falta ya</span>`;
+    const cuerpo = `<span class="txt"><b>${esc(n.nombre)}</b><span>${esc(detalle)}</span></span><span class="lado">${lado}</span>`;
+    return puedeEditar() ? `<button type="button" class="fila boton" data-id="${esc(n.id)}">${cuerpo}</button>` : `<div class="fila">${cuerpo}</div>`;
+  }
+
+  function dibujarFaltan() {
+    const lugares = selSede.value === "todas" ? ["", ...sedes.map((s) => s.id)] : [selSede.value === "central" ? "" : selSede.value];
+    const bloques = lugares
+      .map((l) => ({ l, suyas: ordenar(necesidades.filter((n) => (n.sede ?? "") === l && !n.cubierta), l) }))
+      .filter((b) => b.suyas.length);
+    const cubiertas = necesidades.filter((n) => n.cubierta && lugares.includes(n.sede ?? ""));
+    lista.innerHTML =
+      (bloques
+        .map((b) => `<section class="card"><div class="panel-cab"><h2>${esc(nombreSede(b.l))}</h2><span class="cuenta">${b.suyas.length}</span></div><div class="filas">${b.suyas.map(fila).join("")}</div></section>`)
+        .join("") || `<div class="card pad vacio">${necesidades.length ? "No falta nada acá." : "Todavía no hay nada cargado. Anotá lo que falta en cada sede y en el depósito."}</div>`) +
+      (cubiertas.length ? `<details class="card cubiertas"><summary>Ya cubiertas (${cubiertas.length})</summary><div class="filas">${cubiertas.map(fila).join("")}</div></details>` : "");
+    lista.querySelectorAll<HTMLButtonElement>("[data-id]").forEach((b) => b.addEventListener("click", () => abrir(necesidades.find((n) => n.id === b.dataset.id))));
+  }
+
+  function dibujarTrajeron() {
+    const suyos = recibidos.filter((r) => selSede.value === "todas" || (r.sede ?? "") === (selSede.value === "central" ? "" : selSede.value));
+    lista.innerHTML = suyos.length
+      ? `<div class="card"><div class="filas">${suyos
+          .map((r) => {
+            const cuerpo = `<span class="txt"><b>${r.cantidad} × ${esc(r.nombre)}</b><span>${esc([r.de_quien, nombreSede(r.sede), r.inventariable ? `inventario ${r.codigo_inventario || "sin número"}` : ""].filter(Boolean).join(" · "))}</span></span>
+              <span class="lado"><span>${esc(fecha(r.fecha))}</span>${r.valor ? `<span>${esc(montoARS(r.valor * r.cantidad))}</span>` : ""}</span>`;
+            return r.pedido ? `<a class="fila" href="${enlace("/pedidos/ficha", { id: r.pedido })}">${cuerpo}</a>` : `<div class="fila">${cuerpo}</div>`;
+          })
+          .join("")}</div></div>`
+      : `<div class="card pad vacio">Todavía no trajeron nada. Se anota solo cuando marcás una contraprestación como recibida.</div>`;
+  }
+
+  const dibujar = () => (vista === "faltan" ? dibujarFaltan() : dibujarTrajeron());
+
+  function abrir(n?: Necesidad) {
+    const sede = selSede.value === "todas" || selSede.value === "central" ? "" : selSede.value;
+    modalNecesidad({ necesidad: n, sedes: misSedes(), sede, central: puedeGestionar(), borrar: puedeGestionar(), despues: cargar });
+  }
+
+  async function cargar() {
+    try {
+      const todo = veTodo();
+      const [nec, rec, peds] = await Promise.all([
+        pb.collection("esp_necesidades").getFullList<Necesidad>({ sort: "nombre", requestKey: "nec" }),
+        todo ? pb.collection("esp_recibidos").getFullList<Recibido>({ sort: "-fecha,-created", requestKey: "rec" }) : Promise.resolve([]),
+        todo
+          ? pb.collection("esp_pedidos").getFullList<Pedido>({
+              filter: "contra_entregada = false && contra_exenta = false && (estado = 'aprobado' || estado = 'en_proceso' || estado = 'finalizado')", fields: "id,numero,contra_items", requestKey: "comprometidas",
+            })
+          : Promise.resolve([]),
+      ]);
+      necesidades = nec;
+      recibidos = rec;
+      pedidas = new Map();
+      for (const p of peds) for (const i of p.contra_items ?? []) if (i.necesidad) pedidas.set(i.necesidad, [...(pedidas.get(i.necesidad) ?? []), p]);
+      dibujar();
+    } catch (e) {
+      if ((e as { isAbort?: boolean })?.isAbort) return;
+      lista.innerHTML = `<div class="card pad">No se pudo cargar: ${esc(mensajeDeError(e))}</div>`;
+    }
+  }
+
+  async function iniciar() {
+    [sedes, espacios] = await Promise.all([listaSedes(), listaEspacios()]);
+    const visibles = veTodo() ? sedes : misSedes();
+    if (!veTodo() && !visibles.length) {
+      document.getElementById("nueva")?.remove();
+      lista.innerHTML = `<div class="card pad">Esta sección es para el equipo y los encargados de cada sede.</div>`;
+      return;
+    }
+    selSede.innerHTML = `<option value="todas">${veTodo() ? "Todas las sedes" : "Mis sedes"}</option>${veTodo() ? `<option value="central">Depósito central</option>` : ""}${visibles
+      .map((s) => `<option value="${esc(s.id)}">${esc(s.nombre)}</option>`)
+      .join("")}`;
+    selSede.addEventListener("change", dibujar);
+    if (!veTodo()) vistas.classList.add("hidden");
+    vistas.querySelectorAll<HTMLButtonElement>("button").forEach((b) =>
+      b.addEventListener("click", () => {
+        vista = b.dataset.v!;
+        vistas.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+        dibujar();
+      }),
+    );
+    document.getElementById("nueva")?.addEventListener("click", () => abrir());
+    await cargar();
+  }
+
+  if (requiereSesion()) iniciar().catch((e) => (lista.innerHTML = `<div class="card pad">${esc(mensajeDeError(e))}</div>`));
+</script>

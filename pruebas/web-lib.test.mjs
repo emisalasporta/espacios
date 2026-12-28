@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 import { build } from "esbuild";
 import { JSDOM } from "jsdom";
+import { arrancar, SUPER } from "./servidor.mjs";
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), "..");
 const lib = join(raiz, "web", "src", "lib");
@@ -20,60 +21,39 @@ const dir = mkdtempSync(join(tmpdir(), "espacios-lib-"));
 const entrada = join(dir, "entrada.ts");
 writeFileSync(
   entrada,
-  ["alertas", "mensajes", "catalogos", "formularioPedido", "ui"].map((m) => `export * as ${m} from ${JSON.stringify(join(lib, m))};`).join("\n"),
+  ["alertas", "mensajes", "catalogos", "formularioPedido", "ui", "contraprestacion", "comodato", "auth"].map((m) => `export * as ${m} from ${JSON.stringify(join(lib, m))};`).join("\n"),
 );
 const salida = join(dir, "libs.mjs");
 await build({ entryPoints: [entrada], bundle: true, format: "esm", platform: "node", outfile: salida, logLevel: "silent", define: { "import.meta.env": "{}" } });
-const { alertas, mensajes, catalogos, formularioPedido: fp, ui } = await import(pathToFileURL(salida).href);
+const { alertas, mensajes, catalogos, formularioPedido: fp, ui, contraprestacion: contra, comodato, auth } = await import(pathToFileURL(salida).href);
 
 /* ───────────── La pantalla y el servidor hablan igual ───────────── */
 
-/** Corre la migración contra una base de mentira para leer qué opciones guarda. */
-function opcionesDeLaBase() {
-  const tablas = {};
-  class Collection {
-    constructor(o) {
-      Object.assign(this, o);
-      this.fields = Object.assign([...(o.fields ?? [])], {
-        getByName: (n) => this.fields.find((f) => f.name === n) ?? {},
-        add: (f) => this.fields.push(f),
-      });
-      this.authAlert = {};
-    }
+/** Las opciones fijas tal como quedaron en la base después de todas las migraciones. */
+async function opcionesDeLaBase() {
+  const srv = await arrancar();
+  try {
+    const s = await srv.api("POST", "/api/collections/_superusers/auth-with-password", { cuerpo: { identity: SUPER.email, password: SUPER.clave } });
+    assert.equal(s.status, 200, "no entró la cuenta de sistema de la prueba");
+    const r = await srv.api("GET", "/api/collections?perPage=200", { token: s.datos.token });
+    const tablas = Object.fromEntries(r.datos.items.map((c) => [c.name, c.fields]));
+    return (tabla, campo) => {
+      const f = tablas[tabla]?.find((x) => x.name === campo);
+      assert.ok(f, `falta ${tabla}.${campo}`);
+      return [...f.values].sort();
+    };
+  } finally {
+    await srv.cerrar();
   }
-  class Record {
-    set() {}
-  }
-  const app = {
-    findCollectionByNameOrId: (n) => {
-      if (!tablas[n]) throw new Error("no existe");
-      return tablas[n];
-    },
-    save: (c) => {
-      if (c instanceof Collection) tablas[c.name] = c;
-    },
-    // Los ajustes generales no interesan acá: cualquier cosa que se toque existe.
-    settings: () => {
-      const vivo = () => new Proxy({}, { get: (o, k) => (k in o ? o[k] : (o[k] = vivo())) });
-      return vivo();
-    },
-  };
-  const codigo = readFileSync(join(raiz, "pb_migrations", "1765700000_estructura_inicial.js"), "utf8");
-  vm.runInNewContext(codigo, { migrate: (subir) => subir(app), Collection, Record });
-  const valores = (tabla, campo) => {
-    const f = tablas[tabla]?.fields.find((x) => x.name === campo);
-    assert.ok(f, `falta ${tabla}.${campo}`);
-    return [...f.values].sort();
-  };
-  return valores;
 }
-const base = opcionesDeLaBase();
+const base = await opcionesDeLaBase();
 const claves = (o) => Object.keys(o).sort();
 
 test("los catálogos de la pantalla tienen las mismas opciones que la base", () => {
   assert.deepEqual(claves(catalogos.TIPOS_INSTITUCION), base("esp_instituciones", "tipo"));
   assert.deepEqual(claves(catalogos.TIPOS_EVENTO), base("esp_pedidos", "tipo_evento"));
-  assert.deepEqual(claves(catalogos.NECESIDADES), base("esp_pedidos", "necesidades"));
+  assert.deepEqual(claves(auth.NOMBRE_ROL), base("usuarios", "rol"));
+  assert.deepEqual(claves(catalogos.PRIORIDADES), base("esp_necesidades", "prioridad"));
   assert.deepEqual(claves(catalogos.TIPOS_ESPACIO), base("esp_espacios", "tipo"));
   assert.deepEqual(claves(catalogos.CARACTERISTICAS), base("esp_espacios", "caracteristicas"));
   assert.deepEqual(claves(catalogos.AREAS), base("esp_actividades", "area"));
@@ -93,7 +73,10 @@ test("los pasos entre estados son los mismos en la pantalla y en el servidor", (
   const P = require(join(raiz, "pb_hooks", "lib_pedidos.js"));
   assert.deepEqual(claves(catalogos.TIPOS_INSTITUCION), [...P.TIPOS_INSTITUCION].sort());
   assert.deepEqual(claves(catalogos.TIPOS_EVENTO), [...P.TIPOS_EVENTO].sort());
-  assert.deepEqual(claves(catalogos.NECESIDADES), [...P.NECESIDADES].sort());
+  assert.deepEqual([...catalogos.CONFIRMADOS].sort(), [...P.CONFIRMADOS].sort());
+  const reabrir = vm.runInNewContext(`(${codigo.match(/const REABRIR = (\{.*?\});/)[1]})`);
+  assert.deepEqual(Object.entries(catalogos.REABRIR).map(([k, v]) => `${k}>${v}`), Object.entries(reabrir).map(([k, v]) => `${k}>${v.join()}`));
+  assert.equal(catalogos.codigoCorto(12), P.codigoCorto(12));
   for (const [k, v] of Object.entries(P.NOMBRE_ESTADO)) assert.equal(catalogos.ESTADOS[k].nombre, v, `nombre de ${k}`);
 });
 
@@ -140,39 +123,85 @@ const PEDIDO = {
   contra_exenta: false,
 };
 const DATOS = { organismo: "Secretaría de Deportes y Recreación", espacio: "Cancha 1", sede: "Poli Capital", seguimiento: "https://x/seguimiento/?c=abc", lugar_convenio: "la Secretaría" };
+const M = require(join(raiz, "pb_hooks", "lib_mensajes.js"));
 
-test("el mensaje a la institución dice lo justo en cada estado", () => {
-  const m = (cambios) => mensajes.mensajeInstitucion({ ...PEDIDO, ...cambios }, DATOS).texto;
+test("los mensajes a la institución: ni un no por escrito, ni qué se pide a cambio", () => {
+  const m = (cambios) => M.institucion({ ...PEDIDO, codigo: "E-007", ...cambios }, DATOS);
   for (const estado of catalogos.ORDEN_ESTADOS) {
-    const t = m({ estado });
-    assert.match(t, /^Hola Marta, te escribimos de la Secretaría de Deportes y Recreación por el pedido N° 7/);
-    assert.match(t, /el sábado 12\/09, de 17:00 a 21:00/);
-    assert.match(t, /https:\/\/x\/seguimiento\/\?c=abc$/);
-    assert.doesNotMatch(t, /undefined|null|NaN/, estado);
+    const r = m({ estado });
+    if (estado === "inviable") {
+      assert.equal(r, null, "un inviable no se escribe: se llama");
+      continue;
+    }
+    assert.match(r.texto, /^Hola Marta:/);
+    assert.match(r.texto, /E-007/);
+    assert.match(r.texto, /el sábado 12\/09, de 17:00 a 21:00/);
+    assert.match(r.texto, /https:\/\/x\/seguimiento\/\?c=abc/);
+    assert.doesNotMatch(r.texto + r.asunto, /undefined|null|NaN|Pintar las líneas/, estado);
   }
-  assert.match(m({ estado: "pendiente", responder_antes: "2026-08-20" }), /Te respondemos antes del jueves 20\/08/);
-  const viable = m({ estado: "viable", convenio_vence: "2026-08-30", contra_entrega_vence: "2026-09-10" });
-  assert.match(viable, /falta firmar el convenio antes del domingo 30\/08 en la Secretaría/);
-  assert.match(viable, /contraprestación se pide: Pintar las líneas/);
-  assert.match(viable, /Se entrega hasta el jueves 10\/09/);
-  assert.doesNotMatch(m({ estado: "viable", contra_exenta: true }), /convenio|contraprestación/, "exento: no se pide nada");
-  assert.match(m({ estado: "aprobado" }), /Te recordamos la contraprestación: Pintar las líneas/);
-  assert.doesNotMatch(m({ estado: "aprobado", contra_entregada: true }), /contraprestación/);
-  const no = m({ estado: "inviable", motivo: "Hay un torneo provincial", alternativa: "El domingo 13" });
-  assert.match(no, /Motivo: Hay un torneo provincial/);
-  assert.match(no, /Te proponemos: El domingo 13/);
-  assert.match(m({ estado: "viable", fecha_hasta: "2026-09-13" }), /del sábado 12\/09 al domingo 13\/09/);
+  assert.match(m({ estado: "pendiente", responder_antes: "2026-08-20" }).texto, /respondemos antes del jueves 20\/08/);
+  const ok = m({ estado: "aprobado", convenio_vence: "2026-08-30", seguro_vence: "2026-09-09", riesgo: true }).texto;
+  assert.match(ok, /Firmar el comodato hasta el domingo 30\/08, en la Secretaría/);
+  assert.match(ok, /seguro de espectadores y el de la actividad hasta el miércoles 09\/09/);
+  assert.match(ok, /sujeto a una contraprestación/);
+  assert.doesNotMatch(m({ estado: "aprobado", contra_exenta: true }).texto, /contraprestación/);
+  assert.match(m({ estado: "evaluacion", fecha_hasta: "2026-09-13" }).texto, /del sábado 12\/09 al domingo 13\/09/);
+  assert.match(M.recordatorio({ ...PEDIDO, codigo: "E-007", contra_entrega_vence: "2026-09-10" }, DATOS, "entrega"), /contraprestación acordada, hasta el jueves 10\/09/);
 });
 
-test("recordatorios y aviso al taller", () => {
-  const p = { ...PEDIDO, estado: "viable", convenio_vence: "2026-08-30", contra_entrega_vence: "2026-09-10" };
-  assert.match(mensajes.recordatorio(p, DATOS, "convenio"), /falta firmar el convenio antes del domingo 30\/08 en la Secretaría/);
-  assert.match(mensajes.recordatorio(p, DATOS, "entrega"), /contraprestación: Pintar las líneas \(hasta el jueves 10\/09\)/);
-  const t = mensajes.mensajeTaller({ nombre: "Escuela de vóley", responsable_nombre: "Ana Pérez" }, p, DATOS, ["2026-09-12"]);
+test("la pantalla y el correo escriben igual las fechas", () => {
+  assert.equal(mensajes.cuando(PEDIDO), M.cuando(PEDIDO));
+  assert.equal(mensajes.diaCorto("2027-01-01"), M.dia("2027-01-01"));
+});
+
+test("aviso al profe de una actividad que se suspende", () => {
+  const t = mensajes.mensajeTaller({ nombre: "Escuela de vóley", responsable_nombre: "Ana Pérez" }, PEDIDO, DATOS, ["2026-09-12"]);
   assert.match(t, /^Hola Ana, /);
   assert.match(t, /sábado 12\/09 de 17:00 a 21:00 Cancha 1 \(Poli Capital\)/);
   assert.match(t, /«Escuela de vóley» no se va a poder hacer/);
-  assert.match(mensajes.mensajeTaller({ nombre: "X" }, p, DATOS, []), /^Hola, te escribimos/);
+  assert.match(mensajes.mensajeTaller({ nombre: "X" }, PEDIDO, DATOS, []), /^Hola, te escribimos/);
+});
+
+/* ───────────── Contraprestación y comodato ───────────── */
+
+const NEC = (id, c) => ({ id, nombre: id, clase: "fija", prioridad: "media", cantidad: 1, sede: "s1", cubierta: false, ...c });
+
+test("contraprestación: la cuenta de referencia", () => {
+  assert.equal(contra.horasDe(PEDIDO), 4);
+  assert.equal(contra.horasDe({ ...PEDIDO, fecha_hasta: "2026-09-13", hora_fin: "18:30" }), 3);
+  assert.deepEqual(contra.referencia(PEDIDO, 20000, 50), { horas: 4, valorHora: 20000, total: 80000, porcentaje: 50, pedir: 40000 });
+  assert.equal(contra.referencia(PEDIDO, 0, 50), null, "sin valor por hora no se inventa nada");
+});
+
+test("contraprestación: propone lo urgente primero y no se pasa del valor", () => {
+  const lista = [
+    NEC("Lavandina", { prioridad: "alta", valor: 3000, cantidad: 10 }),
+    NEC("Tribuna", { clase: "variable", valor: 900000 }),
+    NEC("Canilla", { clase: "variable", valor: 15000, cantidad: 2, recibido: 1 }),
+    NEC("Escoba", { prioridad: "baja", valor: 5000 }),
+    NEC("Cubierta", { clase: "variable", valor: 100, cubierta: true }),
+  ];
+  assert.deepEqual(contra.ordenar(lista.slice(0, 4), "s1").map((n) => n.nombre), ["Canilla", "Tribuna", "Lavandina", "Escoba"]);
+  const p = contra.proponer(lista, 40000, "s1");
+  assert.deepEqual(p.map((i) => [i.nombre, i.cantidad]), [["Canilla", 1], ["Lavandina", 8]]);
+  assert.ok(contra.totalDe(p) <= 40000);
+  assert.deepEqual(contra.proponer([lista[1]], 40000).map((i) => i.nombre), ["Tribuna"], "si nada entra, propone lo primero");
+  assert.equal(contra.enPalabras(p), "1 × Canilla, 8 × Lavandina");
+});
+
+test("comodato: se completa con el pedido y no dice qué se pide a cambio", () => {
+  const cfg = {
+    organismo: "Secretaría", comodato_inventariables: false,
+    comodato_texto: "COMODATO {codigo} {anio}\n\nEntre {organismo} y {institucion}, por {responsable}: {espacio}, {sede}, {cuando}. {armado} Para {personas}. {inventariables} {otra}",
+  };
+  const p = { ...PEDIDO, institucion_nombre: "Club Norte", asistentes: 80, contra_items: [{ nombre: "Marcador", cantidad: 1, inventariable: true }] };
+  const t = comodato.completarComodato(cfg, p, "Cancha 1", "Poli", "2026-08-01");
+  assert.match(t, /^COMODATO E-007 2026/);
+  assert.match(t, /Entre la Secretaría y Club Norte, por Marta Gómez: Cancha 1, Poli, el sábado 12\/09, de 17:00 a 21:00/);
+  assert.match(t, /80 personas/);
+  assert.match(t, /\{otra\}/, "lo que no conoce lo deja a la vista");
+  assert.doesNotMatch(t, /Marcador|Pintar/);
+  assert.match(comodato.completarComodato({ ...cfg, comodato_inventariables: true }, p, "Cancha 1", "Poli", "2026-08-01"), /1 Marcador/);
 });
 
 /* ───────────── Alertas del Inicio ───────────── */
@@ -215,40 +244,56 @@ test("para responder: el más apurado primero, y si el evento llega antes manda 
   assert.equal(lista[1].urgencia, "pronto");
 });
 
-test("falta avisar, convenios y contraprestaciones", () => {
-  const avisar = alertas.faltaAvisar(
-    [
-      ped(1, { estado: "viable", avisado: false, estado_desde: "2026-08-07 15:00:00.000Z" }),
-      ped(2, { estado: "viable", avisado: true }),
-      ped(3, { estado: "aprobado", avisado: false, estado_desde: "2026-08-10 15:00:00.000Z" }),
-      ped(4, { estado: "inviable", avisado: false, fecha_desde: "2026-08-01", fecha_hasta: "2026-08-01" }),
-      ped(5, { estado: "pendiente", avisado: false }),
-    ],
-    HOY,
-  );
-  assert.deepEqual(avisar.map((a) => [a.pedido.numero, a.urgencia]), [[1, "vencido"], [3, "hoy"]]);
+test("avisar, llamar, comodatos, seguros y contraprestaciones", () => {
+  const num = (l) => l.map((a) => [a.pedido.numero, a.urgencia]);
+  const decididos = [
+    ped(1, { estado: "aprobado", avisado: false, estado_desde: "2026-08-07 15:00:00.000Z" }),
+    ped(2, { estado: "aprobado", avisado: true }),
+    ped(3, { estado: "inviable", avisado: false, estado_desde: "2026-08-10 15:00:00.000Z" }),
+    ped(4, { estado: "inviable", avisado: false, fecha_desde: "2026-08-01", fecha_hasta: "2026-08-01" }),
+    ped(5, { estado: "pendiente", avisado: false }),
+    ped(6, { estado: "inviable", avisado: false, se_bajo: true }),
+  ];
+  assert.deepEqual(num(alertas.faltaAvisar(decididos, HOY)), [[1, "vencido"]]);
+  assert.deepEqual(num(alertas.faltaLlamar(decididos, HOY)), [[3, "hoy"]], "no se llama por un evento que ya pasó ni a quien se bajó");
 
-  const conv = alertas.conveniosPorFirmar(
-    [
-      ped(1, { estado: "viable", convenio_vence: "2026-08-12" }),
-      ped(2, { estado: "viable", convenio_firmado: true }),
-      ped(3, { estado: "viable", contra_exenta: true }),
-      ped(4, { estado: "viable", convenio_vence: "2026-08-30" }),
-    ],
-    HOY,
+  assert.deepEqual(
+    num(alertas.comodatosPorFirmar([
+      ped(1, { estado: "aprobado", convenio_vence: "2026-08-12" }),
+      ped(2, { estado: "aprobado", convenio_firmado: true }),
+      ped(4, { estado: "aprobado", convenio_vence: "2026-08-30" }),
+    ], HOY)),
+    [[1, "pronto"], [4, "normal"]],
   );
-  assert.deepEqual(conv.map((a) => [a.pedido.numero, a.urgencia]), [[1, "pronto"], [4, "normal"]]);
-
-  const contra = alertas.contraPorEntregar(
-    [
+  assert.deepEqual(
+    num(alertas.segurosPorPresentar([
+      ped(1, { estado: "aprobado", seguro_vence: "2026-08-15" }),
+      ped(2, { estado: "aprobado", seguro_vence: "2026-08-30" }),
+      ped(3, { estado: "aprobado", seguro_vence: "2026-08-09", seguro_presentado: true }),
+    ], HOY)),
+    [[1, "pronto"]],
+  );
+  assert.deepEqual(
+    num(alertas.contraPorEntregar([
       ped(1, { estado: "aprobado", contra_entrega_vence: "2026-08-09" }),
       ped(2, { estado: "aprobado", contra_entrega_vence: "2026-08-09", contra_entregada: true }),
       ped(3, { estado: "inviable", contra_entrega_vence: "2026-08-09" }),
-      ped(4, { estado: "viable" }),
-    ],
-    HOY,
+      ped(4, { estado: "finalizado", contra_entrega_vence: "2026-08-01" }),
+      ped(5, { estado: "aprobado", contra_entrega_vence: "2026-08-15" }),
+      ped(6, { estado: "aprobado", contra_entrega_vence: "2026-09-15" }),
+    ], HOY)),
+    [[4, "vencido"], [1, "vencido"], [5, "pronto"]],
   );
-  assert.deepEqual(contra.map((a) => [a.pedido.numero, a.urgencia]), [[1, "vencido"]]);
+});
+
+test("qué falta para completar un evento", () => {
+  const f = (c) => alertas.faltaParaCompletar(ped(1, { estado: "finalizado", ...c }));
+  assert.equal(f({}).length, 2);
+  assert.deepEqual(f({ contra_entregada: true, devolucion: "con_danos" }), ["resolver los daños"]);
+  assert.deepEqual(f({ contra_exenta: true, devolucion: "bien" }), []);
+  assert.deepEqual(f({ contra_entregada: true, devolucion: "con_danos", danos_resueltos: true }), []);
+  assert.equal(alertas.contraDefinida(ped(1, { contra_detalle: "" })), false);
+  assert.equal(alertas.contraDefinida(ped(1, { contra_detalle: "", contra_items: [{ nombre: "x", cantidad: 1 }] })), true);
 });
 
 test("próximos eventos: cuenta el día de armado y los de varios días", () => {
@@ -256,10 +301,10 @@ test("próximos eventos: cuenta el día de armado y los de varios días", () => 
     [
       ped(1, { estado: "aprobado", fecha_desde: "2026-08-12", fecha_hasta: "2026-08-12", hora_inicio: "18:00" }),
       ped(2, { estado: "aprobado", fecha_desde: "2026-08-12", fecha_hasta: "2026-08-12", hora_inicio: "09:00" }),
-      ped(3, { estado: "aprobado", fecha_desde: "2026-08-08", fecha_hasta: "2026-08-11" }),
+      ped(3, { estado: "en_proceso", fecha_desde: "2026-08-08", fecha_hasta: "2026-08-11" }),
       ped(4, { estado: "aprobado", fecha_desde: "2026-08-18", fecha_hasta: "2026-08-18", armado: true, armado_fecha: "2026-08-16" }),
       ped(5, { estado: "aprobado", fecha_desde: "2026-08-17", fecha_hasta: "2026-08-17" }),
-      ped(6, { estado: "viable", fecha_desde: "2026-08-12", fecha_hasta: "2026-08-12" }),
+      ped(6, { estado: "evaluacion", fecha_desde: "2026-08-12", fecha_hasta: "2026-08-12" }),
       ped(7, { estado: "aprobado", fecha_desde: "2026-08-01", fecha_hasta: "2026-08-09" }),
     ],
     HOY,

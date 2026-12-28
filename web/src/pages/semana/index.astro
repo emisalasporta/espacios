@@ -1,0 +1,116 @@
+---
+/**
+ * La semana de cada sede: eventos, bloqueos y actividades fijas (con las que
+ * se suspenden). Para copiar al grupo de encargados, mandar o imprimir.
+ */
+import AppLayout from "../../layouts/AppLayout.astro";
+---
+
+<AppLayout titulo="Semana" subtitulo="Lo que pasa en cada sede, para avisar a los encargados">
+  <div class="toolbar no-imprimir">
+    <div class="grupo">
+      <button class="btn btn-sm btn-ghost" type="button" id="antes" aria-label="Semana anterior">‹</button>
+      <span class="titulo-rango" id="rango"></span>
+      <button class="btn btn-sm btn-ghost" type="button" id="despues" aria-label="Semana siguiente">›</button>
+    </div>
+    <span class="empuja"></span>
+    <button class="btn btn-ghost" type="button" id="imprimir">Imprimir</button>
+    <button class="btn btn-primary" type="button" id="copiar">Copiar para el grupo</button>
+  </div>
+  <h2 class="solo-imprimir" id="titulo-impreso"></h2>
+  <div id="sedes" class="apilado"><div class="vacio">Cargando…</div></div>
+</AppLayout>
+
+<script>
+  import { pb } from "../../lib/pocketbase";
+  import { requiereSesion } from "../../lib/auth";
+  import { aviso, esc, enlace, hoyInput, mensajeDeError, nombreDia, semanaDe, sumarDias } from "../../lib/ui";
+  import { DIAS } from "../../lib/catalogos";
+  import { diaCorto, enlaceWhatsApp } from "../../lib/mensajes";
+  import { veTodo } from "../../lib/auth";
+
+  type Evento = { id: string; codigo: string; fecha: string; desde: string; hasta: string; espacio: string; titulo: string; institucion: string; armado: boolean };
+  type Fija = { id: string; nombre: string; espacio: string; dias: string[]; desde: string; hasta: string; responsable: string; suspendida: string[] };
+  type Bloqueo = { id: string; titulo: string; espacio: string; desde: string; hasta: string; horas: string };
+  type SedeSemana = {
+    id: string; nombre: string; encargado_nombre: string; encargado_telefono: string; espacios: number;
+    eventos: Evento[]; actividades: Fija[]; bloqueos: Bloqueo[]; texto_eventos: string; texto_actividades: string;
+  };
+  type Semana = { desde: string; hasta: string; titulo: string; sedes: SedeSemana[]; texto: string };
+
+  const $ = (id: string) => document.getElementById(id)!;
+  const zona = $("sedes");
+  const pedida = new URLSearchParams(location.search).get("desde") ?? "";
+  let lunes = semanaDe(/^\d{4}-\d{2}-\d{2}$/.test(pedida) ? pedida : hoyInput())[0];
+  let sem: Semana | null = null;
+
+  async function copiar(texto: string) {
+    try {
+      await navigator.clipboard.writeText(texto);
+      aviso("Copiado: pegalo en el grupo");
+    } catch {
+      aviso("No se pudo copiar.", "error");
+    }
+  }
+
+  const textoSede = (s: SedeSemana) => `*${s.nombre}, ${sem!.titulo.toLowerCase()}*\n\n*Eventos*\n${s.texto_eventos}\n\n*Actividades fijas*\n${s.texto_actividades}`;
+
+  function dibujar() {
+    if (!sem) return;
+    $("rango").textContent = `${diaCorto(sem.desde)} al ${diaCorto(sem.hasta)}`;
+    $("titulo-impreso").textContent = sem.titulo;
+    const orden = Object.keys(DIAS);
+    const sedes = sem.sedes.filter((s) => s.espacios);
+    zona.innerHTML = sedes.length
+      ? sedes
+          .map((s, i) => {
+            const wa = enlaceWhatsApp(s.encargado_telefono, textoSede(s));
+            const eventos = [
+              ...s.eventos.map(
+                (e) => ({ clave: e.fecha + e.desde, html: `<${veTodo() ? `a href="${enlace("/pedidos/ficha", { id: e.id })}"` : "div"} class="renglon"><span class="dia">${esc(nombreDia(e.fecha))} ${Number(e.fecha.slice(8))}</span><span class="hora">${esc(e.desde)} a ${esc(e.hasta)}</span>
+                  <span class="txt"><b>${e.armado ? "Armado: " : ""}${esc(e.titulo)}</b> <span>${esc(e.institucion)} · ${esc(e.espacio)}</span></span><span class="cod">${esc(e.codigo)}</span></${veTodo() ? "a" : "div"}>` }),
+              ),
+              ...s.bloqueos.map((b) => ({ clave: b.desde, html: `<div class="renglon"><span class="dia">${esc(nombreDia(b.desde))} ${Number(b.desde.slice(8))}${b.hasta !== b.desde ? ` a ${esc(nombreDia(b.hasta).toLowerCase())} ${Number(b.hasta.slice(8))}` : ""}</span><span class="hora">${esc(b.horas)}</span>
+                  <span class="txt"><b>${esc(b.espacio)} no disponible</b> <span>${esc(b.titulo)}</span></span></div>` })),
+            ].sort((a, b) => (a.clave < b.clave ? -1 : 1));
+            const fijas = s.actividades
+              .map(
+                (a) => `<div class="renglon"><span class="dia">${esc([...a.dias].sort((x, y) => orden.indexOf(x) - orden.indexOf(y)).map((d) => DIAS[d]).join(", "))}</span><span class="hora">${esc(a.desde)} a ${esc(a.hasta)}</span>
+                  <span class="txt"><b>${esc(a.nombre)}</b> <span>${esc([a.responsable, a.espacio].filter(Boolean).join(" · "))}</span>${a.suspendida.length ? ` <span class="urg-vencido">Se suspende el ${esc(a.suspendida.map(diaCorto).join(", "))}</span>` : ""}</span></div>`,
+              )
+              .join("");
+            return `<section class="card pad hoja-sede">
+              <div class="sede-cab"><div><h3>${esc(s.nombre)}</h3><div class="meta">${esc(s.encargado_nombre ? `Encargado: ${s.encargado_nombre}` : "Sin encargado cargado")}</div></div>
+                <div class="fila-botones no-imprimir">${wa ? `<a class="btn btn-sm btn-ghost" href="${esc(wa)}" target="_blank" rel="noopener">Mandarle por WhatsApp</a>` : ""}<button class="btn btn-sm btn-ghost" type="button" data-copiar="${i}">Copiar</button></div></div>
+              <div class="sub-titulo">Eventos</div>
+              ${eventos.map((e) => e.html).join("") || `<p class="nota" style="margin:0">Sin eventos esta semana.</p>`}
+              ${fijas ? `<div class="sub-titulo">Actividades fijas</div>${fijas}` : ""}
+            </section>`;
+          })
+          .join("")
+      : `<div class="card pad vacio">Todavía no hay sedes con espacios cargados.</div>`;
+    zona.querySelectorAll<HTMLButtonElement>("[data-copiar]").forEach((b) => b.addEventListener("click", () => copiar(textoSede(sedes[Number(b.dataset.copiar)]))));
+  }
+
+  async function cargar() {
+    try {
+      sem = await pb.send<Semana>("/api/espacios/semana", { method: "GET", query: { desde: lunes }, requestKey: "semana" });
+      dibujar();
+    } catch (e) {
+      if ((e as { isAbort?: boolean })?.isAbort) return;
+      zona.innerHTML = `<div class="card pad">No se pudo cargar: ${esc(mensajeDeError(e))}</div>`;
+    }
+  }
+
+  if (requiereSesion()) {
+    const mover = (n: number) => {
+      lunes = sumarDias(lunes, n);
+      cargar();
+    };
+    $("antes").addEventListener("click", () => mover(-7));
+    $("despues").addEventListener("click", () => mover(7));
+    $("imprimir").addEventListener("click", () => window.print());
+    $("copiar").addEventListener("click", () => sem && copiar(sem.texto));
+    cargar();
+  }
+</script>

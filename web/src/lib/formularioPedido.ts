@@ -7,9 +7,11 @@
  * El servidor vuelve a validar todo: acá solo se ayuda a llenarlo bien y se
  * avisa en el momento si el horario está libre.
  */
-import { pb, type Disponibilidad, type Institucion } from "./pocketbase";
-import { casillas, nombreDe, opciones, CARACTERISTICAS, NECESIDADES, TIPOS_EVENTO, TIPOS_INSTITUCION, TIPOS_ESPACIO } from "./catalogos";
-import { esc, mensajeDeError } from "./ui";
+import { pb, type Disponibilidad, type Institucion, type OpcionNecesidad } from "./pocketbase";
+import {
+  casillas, catalogoNecesidades, codigoCorto, nombreDe, opciones, opcionesHora, CARACTERISTICAS, TIPOS_EVENTO, TIPOS_INSTITUCION, TIPOS_ESPACIO,
+} from "./catalogos";
+import { esc, fecha, mensajeDeError } from "./ui";
 
 export type SedePublica = { id: string; nombre: string; direccion?: string };
 export type EspacioPublico = {
@@ -19,12 +21,16 @@ export type EspacioPublico = {
   tipo: string;
   capacidad?: number;
   caracteristicas: string[];
+  /** Si hoy está cerrado, hasta qué día. */
+  cerrado_hasta?: string;
 };
 export type DatosFormulario = {
   hoy: string;
   dias_anticipacion: number;
   sedes: SedePublica[];
   espacios: EspacioPublico[];
+  necesidades: OpcionNecesidad[];
+  condiciones?: string;
   instituciones?: Institucion[];
 };
 export type Modo = "publico" | "equipo";
@@ -56,6 +62,10 @@ export function cuerpoDelFormulario(form: HTMLFormElement): Record<string, unkno
     armado_hora_fin: armado ? t("armado_hora_fin") : "",
     asistentes: t("asistentes") === "" ? "" : Number(t("asistentes")),
     cobra_entrada: fd.get("cobra_entrada") === "si",
+    valor_entrada: fd.get("cobra_entrada") === "si" && t("valor_entrada") !== "" ? Number(t("valor_entrada")) : "",
+    riesgo: fd.get("riesgo") === "si",
+    requisitos_previos: t("requisitos_previos"),
+    acepta_condiciones: fd.get("acepta_condiciones") === "si",
     necesidades: fd.getAll("necesidades").map(String),
     necesidades_detalle: t("necesidades_detalle"),
     sitio_web: t("sitio_web"),
@@ -91,7 +101,7 @@ export function consultaDisponibilidad(c: Record<string, unknown>): Record<strin
 export function cajaDisponibilidad(d: Disponibilidad, modo: Modo): string {
   const tono = d.estado === "libre" ? "good" : d.estado === "condicionada" ? "warn" : "bad";
   const titulo =
-    d.estado === "libre" ? "Figura libre" : d.estado === "condicionada" ? "Hay otras cosas en ese horario" : "Fecha reservada por la Secretaría";
+    d.estado === "libre" ? "Figura libre" : d.estado === "condicionada" ? "Ese horario ya tiene algo" : "Fecha reservada por la Secretaría";
   let html = `<div class="disp ${tono}"><b>${titulo}</b><p>${esc(d.mensaje)}</p>`;
   if (!d.anticipacion_ok && d.dias_faltan >= 0) {
     html += `<p class="disp-nota">Faltan ${d.dias_faltan} días y se pide con ${d.dias_anticipacion} de anticipación. ${
@@ -102,11 +112,11 @@ export function cajaDisponibilidad(d: Disponibilidad, modo: Modo): string {
     html += `<ul class="disp-lista">${d.conflictos
       .slice(0, 12)
       .map((c) => {
-        const que = c.tipo === "actividad" ? "Actividad" : c.tipo === "bloqueo" ? "Bloqueo" : `Pedido N° ${c.extra?.numero ?? ""}`;
+        const que = c.tipo === "actividad" ? "Actividad" : c.tipo === "bloqueo" ? "Bloqueo" : `Pedido ${codigoCorto(c.extra?.numero)}`;
         const quien = c.extra?.responsable_nombre || c.extra?.institucion || "";
         return `<li><b>${esc(que)}:</b> ${esc(c.titulo)} · ${esc(c.fecha.slice(8, 10))}/${esc(c.fecha.slice(5, 7))} ${esc(c.desde)}–${esc(
           c.hasta,
-        )}${quien ? ` · ${esc(quien)}` : ""}${c.estado && c.tipo === "pedido" ? ` (${esc(c.estado)})` : ""}</li>`;
+        )}${quien ? ` · ${esc(quien)}` : ""}</li>`;
       })
       .join("")}</ul>`;
   }
@@ -122,27 +132,24 @@ export function htmlFormulario(datos: DatosFormulario, modo: Modo): string {
   const sedes = datos.sedes.map((s) => `<option value="${esc(s.id)}">${esc(s.nombre)}</option>`).join("");
   const unaSede = datos.sedes.length === 1;
   const minimo = datos.hoy;
+  const equipo = modo === "equipo";
 
-  const institucion =
-    modo === "equipo"
-      ? `
+  const institucion = equipo
+    ? `
       ${campo(
         "Institución",
-        `<input name="institucion_nombre" list="listaInstituciones" required minlength="2" maxlength="150" autocomplete="off" placeholder="Escribí y elegí de la lista, o una nueva" />
+        `<input name="institucion_nombre" list="listaInstituciones" required minlength="2" maxlength="150" autocomplete="off" placeholder="Elegí de la lista o escribí una nueva" />
          <datalist id="listaInstituciones">${(datos.instituciones ?? []).map((i) => `<option value="${esc(i.nombre)}"></option>`).join("")}</datalist>
          <input type="hidden" name="institucion" />`,
-        "Si ya existe, se usa la misma (no se duplica).",
-        "ancho",
       )}
-      ${campo("Tipo de institución", `<select name="institucion_tipo" required>${opciones(TIPOS_INSTITUCION, "", "Elegí…")}</select>`)}
-      ${campo("¿Quién lo pidió?", `<input name="pedido_por" maxlength="120" placeholder="Ej.: el secretario, por nota, por teléfono" />`, "Opcional. Queda anotado.")}`
-      : `
-      ${campo("Institución", `<input name="institucion_nombre" required minlength="2" maxlength="150" autocomplete="organization" />`, "Si es un pedido particular, poné tu nombre.", "ancho")}
+      ${campo("Tipo", `<select name="institucion_tipo" required>${opciones(TIPOS_INSTITUCION, "", "Elegí…")}</select>`)}`
+    : `
+      ${campo("Institución", `<input name="institucion_nombre" required minlength="2" maxlength="150" autocomplete="organization" />`, "Si es a título personal, poné tu nombre.")}
       ${campo("Tipo", `<select name="institucion_tipo" required>${opciones(TIPOS_INSTITUCION, "", "Elegí…")}</select>`)}`;
 
   return `
   <fieldset class="bloque">
-    <legend><span class="num">1</span> Qué espacio</legend>
+    <legend><span class="num">1</span> Dónde</legend>
     <div class="form-grid">
       ${campo("Sede", `<select name="sede" ${unaSede ? "disabled" : ""} required>${unaSede ? "" : '<option value="">Elegí…</option>'}${sedes}</select>`)}
       ${campo("Espacio", `<select name="espacio" required><option value="">Elegí primero la sede…</option></select>`)}
@@ -152,49 +159,77 @@ export function htmlFormulario(datos: DatosFormulario, modo: Modo): string {
 
   <fieldset class="bloque">
     <legend><span class="num">2</span> Cuándo</legend>
-    <div class="form-grid">
+    <div class="form-grid tres">
       ${campo("Día", `<input type="date" name="fecha_desde" required min="${esc(minimo)}" />`)}
-      ${campo("Desde", `<input type="time" name="hora_inicio" required step="900" />`)}
-      ${campo("Hasta", `<input type="time" name="hora_fin" required step="900" />`)}
+      ${campo("Desde", `<select name="hora_inicio" required>${opcionesHora()}</select>`)}
+      ${campo("Hasta", `<select name="hora_fin" required>${opcionesHora()}</select>`)}
     </div>
-    <label class="chk"><input type="checkbox" name="varios_dias" value="si" /> Dura más de un día (mismo horario cada día)</label>
-    <div class="form-grid hidden" data-varios-dias>
-      ${campo("Último día", `<input type="date" name="fecha_hasta" min="${esc(minimo)}" />`)}
+    <div class="opciones">
+      <label class="chk"><input type="checkbox" name="varios_dias" value="si" /> Dura más de un día</label>
+      <label class="chk"><input type="checkbox" name="armado" value="si" /> Necesitamos entrar antes a armar</label>
     </div>
-    <label class="chk"><input type="checkbox" name="armado" value="si" /> Necesitamos entrar antes a armar</label>
-    <div class="form-grid hidden" data-armado>
+    <div class="form-grid tres hidden" data-varios-dias>
+      ${campo("Último día", `<input type="date" name="fecha_hasta" min="${esc(minimo)}" />`, "Mismo horario cada día.")}
+    </div>
+    <div class="form-grid tres hidden" data-armado>
       ${campo("Día de armado", `<input type="date" name="armado_fecha" min="${esc(minimo)}" />`)}
-      ${campo("Desde", `<input type="time" name="armado_hora_inicio" step="900" />`)}
-      ${campo("Hasta", `<input type="time" name="armado_hora_fin" step="900" />`)}
+      ${campo("Desde", `<select name="armado_hora_inicio">${opcionesHora()}</select>`)}
+      ${campo("Hasta", `<select name="armado_hora_fin">${opcionesHora()}</select>`)}
     </div>
     <div data-disponibilidad aria-live="polite"></div>
   </fieldset>
 
   <fieldset class="bloque">
-    <legend><span class="num">3</span> El evento</legend>
+    <legend><span class="num">3</span> Qué van a hacer</legend>
     <div class="form-grid">
       ${campo("Nombre del evento", `<input name="titulo" required minlength="2" maxlength="150" />`, "", "ancho")}
-      ${campo("Tipo", `<select name="tipo_evento" required>${opciones(TIPOS_EVENTO, "", "Elegí…")}</select>`)}
-      ${campo("Personas que esperan", `<input type="number" name="asistentes" required min="1" max="100000" step="1" inputmode="numeric" />`, "Aproximado.")}
-      ${campo("Contanos un poco más", `<textarea name="descripcion" maxlength="600" rows="3"></textarea>`, "Opcional.", "ancho")}
+      ${campo("Tipo de actividad", `<select name="tipo_evento" required>${opciones(TIPOS_EVENTO, "", "Elegí…")}</select>`)}
+      ${campo("Cuántas personas esperan", `<input type="number" name="asistentes" required min="1" max="100000" step="1" inputmode="numeric" />`)}
+      ${campo("Contanos un poco más", `<textarea name="descripcion" maxlength="600" rows="2"></textarea>`, "Opcional.", "ancho")}
     </div>
-    <label class="chk"><input type="checkbox" name="cobra_entrada" value="si" /> Se cobra entrada o inscripción</label>
-    <div class="sub-titulo">¿Qué van a necesitar?</div>
-    <div class="checklist">${casillas("necesidades", NECESIDADES)}</div>
-    ${campo("Detalle de lo que necesitan", `<input name="necesidades_detalle" maxlength="500" placeholder="Ej.: 80 sillas, 2 mesas largas" />`, "", "ancho")}
+    <div class="disp warn hidden" data-capacidad role="status"></div>
+    <div class="opciones">
+      <label class="chk"><input type="checkbox" name="cobra_entrada" value="si" /> Se cobra entrada o inscripción</label>
+      <label class="chk"><input type="checkbox" name="riesgo" value="si" /> Hay actividades de riesgo</label>
+    </div>
+    <div class="form-grid hidden" data-entrada>
+      ${campo("Valor de la entrada ($)", `<input type="number" name="valor_entrada" min="0" step="1" inputmode="numeric" />`)}
+    </div>
+    <p class="nota hidden" data-riesgo>Acrobacia aérea, trabajo en altura, vehículos y similares. Necesitan un seguro propio, además del de espectadores.</p>
+    <div class="sub-titulo">Qué necesitan</div>
+    <div class="checklist">${casillas("necesidades", catalogoNecesidades(datos.necesidades))}</div>
+    <div class="form-grid" style="margin-top:14px">
+      ${campo("Cantidades y detalles", `<input name="necesidades_detalle" maxlength="500" placeholder="Ej.: 80 sillas y 2 mesas largas" />`, "Opcional.")}
+      ${campo("Algo que tenga que estar listo antes", `<input name="requisitos_previos" maxlength="500" placeholder="Ej.: probar el sonido el día anterior" />`, "Opcional.")}
+    </div>
   </fieldset>
 
   <fieldset class="bloque">
-    <legend><span class="num">4</span> ${modo === "equipo" ? "Quién lo pide" : "Quiénes son"}</legend>
+    <legend><span class="num">4</span> ${equipo ? "Quién lo pide" : "Quiénes son"}</legend>
     <div class="form-grid">
       ${institucion}
-      ${campo("Nombre de contacto", `<input name="solicitante_nombre" required minlength="2" maxlength="120" autocomplete="name" />`)}
+      ${campo("Responsable", `<input name="solicitante_nombre" required minlength="2" maxlength="120" autocomplete="name" />`)}
       ${campo("Cargo", `<input name="solicitante_cargo" maxlength="120" />`, "Opcional.")}
-      ${campo("Teléfono (WhatsApp)", `<input type="tel" name="solicitante_telefono" required maxlength="40" autocomplete="tel" placeholder="Con código de área" />`)}
-      ${campo("Correo", `<input type="email" name="solicitante_email" maxlength="150" autocomplete="email" />`, "Opcional.")}
+      ${campo("Teléfono", `<input type="tel" name="solicitante_telefono" required maxlength="40" autocomplete="tel" placeholder="Con código de área" />`)}
+      ${campo("Correo", `<input type="email" name="solicitante_email" ${equipo ? "" : "required"} maxlength="150" autocomplete="email" />`, equipo ? "Pedíselo: ahí le llegan los avisos." : "Ahí te contamos cómo va el pedido.")}
+      ${equipo ? campo("Cómo llegó", `<input name="pedido_por" maxlength="120" placeholder="Ej.: nota en mesa de entrada, lo pidió el secretario" />`, "Opcional. Queda anotado.") : ""}
+      ${equipo ? campo("Nota en papel", `<input type="file" name="nota" accept="application/pdf,image/jpeg,image/png,image/webp" multiple />`, "Una foto o el escaneo, hasta 5 archivos.") : ""}
     </div>
-    ${modo === "publico" ? `<div class="trampa" aria-hidden="true"><label>No completar <input name="sitio_web" tabindex="-1" autocomplete="off" /></label></div>` : ""}
-  </fieldset>`;
+    <div data-antecedentes></div>
+    ${equipo ? "" : `<div class="trampa" aria-hidden="true"><label>No completar <input name="sitio_web" tabindex="-1" autocomplete="off" /></label></div>`}
+  </fieldset>
+  ${
+    equipo
+      ? ""
+      : `<div class="condiciones">
+      <details><summary>Condiciones de uso</summary><ul>${(datos.condiciones ?? "")
+        .split(/\n+/)
+        .filter((x) => x.trim())
+        .map((x) => `<li>${esc(x.trim())}</li>`)
+        .join("")}</ul></details>
+      <label class="chk"><input type="checkbox" name="acepta_condiciones" value="si" required /> Leí y acepto las condiciones de uso</label>
+    </div>`
+  }`;
 }
 
 /**
@@ -210,12 +245,24 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
   const llenarEspacios = () => {
     const lista = datos.espacios.filter((e) => e.sede === sede.value);
     espacio.innerHTML = sede.value
-      ? `<option value="">Elegí…</option>` + lista.map((e) => `<option value="${esc(e.id)}">${esc(e.nombre)}</option>`).join("")
+      ? `<option value="">Elegí…</option>` + lista
+          .map((e) => `<option value="${esc(e.id)}">${esc(e.nombre)}${e.cerrado_hasta ? ` (no disponible hasta el ${esc(fecha(e.cerrado_hasta))})` : ""}</option>`)
+          .join("")
       : `<option value="">Elegí primero la sede…</option>`;
     if (lista.length === 1) espacio.value = lista[0].id;
     mostrarInfo();
   };
+  const avisoCapacidad = form.querySelector<HTMLElement>("[data-capacidad]")!;
+  const personas = form.elements.namedItem("asistentes") as HTMLInputElement;
+  const revisarCapacidad = () => {
+    const e = datos.espacios.find((x) => x.id === espacio.value);
+    const pasa = !!e?.capacidad && Number(personas.value) > e.capacidad;
+    avisoCapacidad.classList.toggle("hidden", !pasa);
+    avisoCapacidad.innerHTML = pasa ? `<p>Ese espacio es para ${e!.capacidad} personas. Se puede pedir igual, pero hay que evaluarlo.</p>` : "";
+  };
+  personas.addEventListener("input", revisarCapacidad);
   const mostrarInfo = () => {
+    revisarCapacidad();
     const e = datos.espacios.find((x) => x.id === espacio.value);
     if (!e) {
       info.classList.add("hidden");
@@ -249,12 +296,12 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
     llenarEspacios();
   }
 
-  const alternar = (casilla: string, selector: string) => {
+  const alternar = (casilla: string, selector: string, obligatorio = true) => {
     const c = form.elements.namedItem(casilla) as HTMLInputElement;
     const zona = form.querySelector<HTMLElement>(selector)!;
     const aplicar = () => {
       zona.classList.toggle("hidden", !c.checked);
-      zona.querySelectorAll<HTMLInputElement>("input").forEach((i) => (i.required = c.checked));
+      if (obligatorio) zona.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select").forEach((i) => (i.required = c.checked));
     };
     c.addEventListener("change", () => {
       aplicar();
@@ -264,6 +311,21 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
   };
   alternar("varios_dias", "[data-varios-dias]");
   alternar("armado", "[data-armado]");
+  alternar("cobra_entrada", "[data-entrada]", false);
+  alternar("riesgo", "[data-riesgo]", false);
+
+  // La hora de fin empieza sugerida dos horas después de la de inicio.
+  const enlazarHoras = (de: string, a: string) => {
+    const ini = form.elements.namedItem(de) as HTMLSelectElement;
+    const fin = form.elements.namedItem(a) as HTMLSelectElement;
+    ini.addEventListener("change", () => {
+      if (!ini.value || (fin.value && fin.value > ini.value)) return;
+      const lista = [...fin.options].map((o) => o.value).filter((v) => v > ini.value);
+      fin.value = lista[Math.min(3, lista.length - 1)] ?? "";
+    });
+  };
+  enlazarHoras("hora_inicio", "hora_fin");
+  enlazarHoras("armado_hora_inicio", "armado_hora_fin");
 
   // El último día y el armado no pueden quedar antes / después del primero.
   const desde = form.elements.namedItem("fecha_desde") as HTMLInputElement;

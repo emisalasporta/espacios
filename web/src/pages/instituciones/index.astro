@@ -20,7 +20,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
   import { pb, type Institucion, type Pedido } from "../../lib/pocketbase";
   import { requiereSesion, puedeGestionar, esDireccion } from "../../lib/auth";
   import { aviso, esc, enlace, fecha, mensajeDeError } from "../../lib/ui";
-  import { TIPOS_INSTITUCION, nombreDe, opciones, pillEstado } from "../../lib/catalogos";
+  import { TIPOS_INSTITUCION, nombreDe, opciones, codigoCorto, pillEstado } from "../../lib/catalogos";
   import { abrirModal, campo, valores } from "../../lib/modal";
 
   const lista = document.getElementById("lista")!;
@@ -38,7 +38,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
       const peds = await pb.collection("esp_pedidos").getList<Pedido>(1, 8, { filter: pb.filter("institucion = {:i}", { i: i.id }), sort: "-fecha_desde", requestKey: null });
       historia = peds.items.length
         ? `<div class="sub-titulo">Últimos pedidos (${peds.totalItems})</div><div class="filas">${peds.items
-            .map((p) => `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}"><span class="txt"><b>N° ${p.numero} · ${esc(p.titulo)}</b><span>${esc(fecha(p.fecha_desde))}</span></span><span class="lado">${pillEstado(p.estado)}</span></a>`)
+            .map((p) => `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}"><span class="txt"><b>${codigoCorto(p.numero)} · ${esc(p.titulo)}</b><span>${esc(fecha(p.fecha_desde))}</span></span><span class="lado">${pillEstado(p.estado)}</span></a>`)
             .join("")}</div>`
         : `<p class="nota">Todavía no tiene pedidos.</p>`;
     }
@@ -92,7 +92,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
       lista.innerHTML = cargadas.length
         ? cargadas
             .map(
-              (i) => `<button type="button" class="fila" data-id="${esc(i.id)}" style="width:100%;text-align:left;background:none;border:0;cursor:pointer">
+              (i) => `<button type="button" class="fila boton" data-id="${esc(i.id)}">
                 <span class="txt"><b>${esc(i.nombre)}</b><span>${esc([i.contacto_nombre, i.telefono, i.email].filter(Boolean).join(" · ") || "Sin contacto cargado")}</span></span>
                 <span class="lado">${i.tipo ? `<span class="pill neutral">${esc(nombreDe(TIPOS_INSTITUCION, i.tipo))}</span>` : ""}</span></button>`,
             )

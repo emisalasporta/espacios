@@ -93,6 +93,8 @@ export async function abrir(url, ruta, sesion, { memoria } = {}) {
   };
   w.Element.prototype.scrollIntoView = function () {};
   w.scrollTo = () => {};
+  w.TextEncoder = TextEncoder;
+  w.TextDecoder = TextDecoder;
   w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   const portapapeles = { texto: "" };
   Object.defineProperty(w.navigator, "clipboard", {

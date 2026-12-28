@@ -5,7 +5,7 @@
  * Las fechas son texto "AAAA-MM-DD": comparar como texto alcanza.
  */
 import type { Pedido, Tarea } from "./pocketbase";
-import { DECISIONES } from "./catalogos";
+import { CONFIRMADOS, porDecidir } from "./catalogos";
 
 export type Urgencia = "vencido" | "hoy" | "pronto" | "normal";
 
@@ -53,7 +53,7 @@ const porFecha = (a: Alerta, b: Alerta) =>
 /** Pedidos que esperan respuesta (pendientes y en evaluación), el más apurado primero. */
 export function paraResponder(pedidos: Pedido[], hoy: string): Alerta[] {
   return pedidos
-    .filter((p) => p.estado === "pendiente" || p.estado === "evaluacion")
+    .filter((p) => porDecidir(p.estado))
     .map((p) => {
       // Si el evento es antes que el plazo de respuesta, manda el evento.
       let fecha = p.responder_antes || p.fecha_desde;
@@ -63,44 +63,81 @@ export function paraResponder(pedidos: Pedido[], hoy: string): Alerta[] {
     .sort(porFecha);
 }
 
-/** Pedidos con una respuesta tomada que todavía no se le contó a la institución. */
+/** Aprobados a los que todavía no se les contó. */
 export function faltaAvisar(pedidos: Pedido[], hoy: string): Alerta[] {
   return pedidos
-    .filter((p) => DECISIONES.includes(p.estado) && !p.avisado)
-    // Un evento que ya pasó no necesita aviso.
-    .filter((p) => !(p.fecha_hasta && p.fecha_hasta < hoy))
-    .map((p) => {
-      const fecha = diaEnCatamarca(p.estado_desde);
-      // Lo que se decidió hace 2 días o más sin avisar ya está atrasado.
-      const urgencia: Urgencia = fecha && diasEntre(fecha, hoy) >= 2 ? "vencido" : "hoy";
-      return { pedido: p, fecha, urgencia };
-    })
+    .filter((p) => p.estado === "aprobado" && !p.avisado)
+    .map((p) => desdeDecision(p, hoy))
     .sort((a, b) => (a.pedido.fecha_desde < b.pedido.fecha_desde ? -1 : 1));
 }
 
-/** Viables a los que les falta firmar el convenio. */
-export function conveniosPorFirmar(pedidos: Pedido[], hoy: string): Alerta[] {
+/** Inviables a los que hay que llamar por teléfono. */
+export function faltaLlamar(pedidos: Pedido[], hoy: string): Alerta[] {
   return pedidos
-    .filter((p) => p.estado === "viable" && !p.contra_exenta && !p.convenio_firmado)
+    .filter((p) => p.estado === "inviable" && !p.avisado && !p.se_bajo)
+    // Un evento que ya pasó no necesita el llamado.
     .filter((p) => !(p.fecha_hasta && p.fecha_hasta < hoy))
-    .map((p) => ({ pedido: p, fecha: p.convenio_vence ?? "", urgencia: urgenciaDe(p.convenio_vence, hoy, 3) }))
+    .map((p) => desdeDecision(p, hoy))
+    .sort((a, b) => (a.pedido.fecha_desde < b.pedido.fecha_desde ? -1 : 1));
+}
+
+function desdeDecision(p: Pedido, hoy: string): Alerta {
+  const fecha = diaEnCatamarca(p.estado_desde);
+  // Lo que se decidió hace 2 días o más sin avisar ya está atrasado.
+  return { pedido: p, fecha, urgencia: fecha && diasEntre(fecha, hoy) >= 2 ? "vencido" : "hoy" };
+}
+
+/** Aprobados a los que les falta firmar el comodato. */
+export function comodatosPorFirmar(pedidos: Pedido[], hoy: string, margen = 3): Alerta[] {
+  return pedidos
+    .filter((p) => p.estado === "aprobado" && !p.convenio_firmado)
+    .map((p) => ({ pedido: p, fecha: p.convenio_vence ?? "", urgencia: urgenciaDe(p.convenio_vence, hoy, margen) }))
     .sort(porFecha);
 }
 
-/** Contraprestaciones que todavía no se entregaron (viables o aprobados). */
-export function contraPorEntregar(pedidos: Pedido[], hoy: string): Alerta[] {
+/** Seguros que vencen pronto o ya vencieron (el resto todavía no molesta). */
+export function segurosPorPresentar(pedidos: Pedido[], hoy: string, margen = 5): Alerta[] {
   return pedidos
-    .filter((p) => (p.estado === "viable" || p.estado === "aprobado") && !p.contra_exenta && !p.contra_entregada)
-    .filter((p) => !!p.contra_entrega_vence)
-    .map((p) => ({ pedido: p, fecha: p.contra_entrega_vence!, urgencia: urgenciaDe(p.contra_entrega_vence, hoy, 3) }))
+    .filter((p) => p.estado === "aprobado" && !p.seguro_presentado && !!p.seguro_vence)
+    .map((p) => ({ pedido: p, fecha: p.seguro_vence!, urgencia: urgenciaDe(p.seguro_vence, hoy, margen) }))
+    .filter((a) => a.urgencia !== "normal")
     .sort(porFecha);
+}
+
+/** Contraprestaciones que faltan: las que vencen pronto y las que quedaron debiendo. */
+export function contraPorEntregar(pedidos: Pedido[], hoy: string, margen = 5): Alerta[] {
+  return pedidos
+    .filter((p) => CONFIRMADOS.includes(p.estado) && p.estado !== "completado" && !p.contra_exenta && !p.contra_entregada)
+    .filter((p) => !!p.contra_entrega_vence)
+    .map((p) => ({ pedido: p, fecha: p.contra_entrega_vence!, urgencia: urgenciaDe(p.contra_entrega_vence, hoy, margen) }))
+    .filter((a) => a.urgencia !== "normal")
+    .sort(porFecha);
+}
+
+/** ¿Está dicho qué se pide a cambio (o que no se pide nada)? */
+export function contraDefinida(p: Pedido): boolean {
+  return !!p.contra_exenta || !!p.contra_items?.length || (p.contra_detalle ?? "").trim().length >= 3;
+}
+
+/** Qué falta para poder completar un evento que ya pasó. */
+export function faltaParaCompletar(p: Pedido): string[] {
+  const falta: string[] = [];
+  if (!p.contra_exenta && !p.contra_entregada) falta.push("recibir la contraprestación");
+  if (!p.devolucion) falta.push("anotar cómo quedó el espacio");
+  else if (p.devolucion === "con_danos" && !p.danos_resueltos) falta.push("resolver los daños");
+  return falta;
+}
+
+/** Eventos que ya pasaron y siguen abiertos. */
+export function porCerrar(pedidos: Pedido[]): Pedido[] {
+  return pedidos.filter((p) => p.estado === "finalizado").sort((a, b) => (a.fecha_hasta < b.fecha_hasta ? -1 : 1));
 }
 
 /** Eventos aprobados que pasan entre hoy y los próximos `dias` días. */
 export function proximos(pedidos: Pedido[], hoy: string, dias = 7): Pedido[] {
   const fin = sumarDias(hoy, dias - 1);
   return pedidos
-    .filter((p) => p.estado === "aprobado")
+    .filter((p) => p.estado === "aprobado" || p.estado === "en_proceso")
     .filter((p) => {
       const ini = p.armado && p.armado_fecha && p.armado_fecha < p.fecha_desde ? p.armado_fecha : p.fecha_desde;
       return ini <= fin && p.fecha_hasta >= hoy;

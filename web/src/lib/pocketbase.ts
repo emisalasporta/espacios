@@ -13,7 +13,7 @@ const url =
 
 export const pb = new PocketBase(url);
 
-export type Rol = "admin" | "director" | "equipo" | "responsable" | "autoridad" | "integracion";
+export type Rol = "admin" | "director" | "equipo" | "mesa" | "responsable" | "autoridad" | "integracion";
 
 export type Usuario = {
   id: string;
@@ -33,6 +33,9 @@ export type Sede = {
   nombre: string;
   direccion?: string;
   telefono?: string;
+  encargado_nombre?: string;
+  encargado_telefono?: string;
+  encargado_email?: string;
   notas?: string;
   activa: boolean;
   orden?: number;
@@ -95,7 +98,18 @@ export type Institucion = {
   id_externo?: string;
 };
 
-export type EstadoPedido = "pendiente" | "evaluacion" | "viable" | "aprobado" | "inviable" | "cancelado";
+export type EstadoPedido = "pendiente" | "evaluacion" | "aprobado" | "en_proceso" | "finalizado" | "completado" | "inviable";
+
+/** Algo de lo que se pide a cambio, copiado de las necesidades al elegirlo. */
+export type ItemContra = {
+  necesidad?: string;
+  sede?: string;
+  nombre: string;
+  cantidad: number;
+  valor?: number;
+  inventariable?: boolean;
+  codigo?: string;
+};
 
 export type Pedido = {
   id: string;
@@ -121,6 +135,11 @@ export type Pedido = {
   armado_hora_fin?: string;
   asistentes?: number;
   cobra_entrada?: boolean;
+  valor_entrada?: number;
+  riesgo?: boolean;
+  requisitos_previos?: string;
+  nota?: string[];
+  se_bajo?: boolean;
   necesidades: string[];
   necesidades_detalle?: string;
   origen: "formulario" | "carga_manual";
@@ -137,6 +156,7 @@ export type Pedido = {
   motivo?: string;
   alternativa?: string;
   contra_detalle?: string;
+  contra_items?: ItemContra[];
   contra_valor?: number;
   contra_exenta?: boolean;
   contra_exenta_motivo?: string;
@@ -147,6 +167,15 @@ export type Pedido = {
   contra_entrega_vence?: string;
   contra_entregada?: boolean;
   contra_entregada_en?: string;
+  seguro_vence?: string;
+  seguro_presentado?: boolean;
+  seguro_presentado_en?: string;
+  seguro_detalle?: string;
+  devolucion?: "" | "bien" | "con_danos";
+  devolucion_en?: string;
+  devolucion_detalle?: string;
+  devolucion_por?: string;
+  danos_resueltos?: boolean;
   conflicto_motivo?: string;
   talleres_avisados?: string[];
   notas_internas?: string;
@@ -155,9 +184,40 @@ export type Pedido = {
   expand?: { espacio?: Espacio; institucion?: Institucion; asignado_a?: Usuario };
 };
 
+export type Necesidad = {
+  id: string;
+  /** Vacío: es para el depósito central. */
+  sede?: string;
+  nombre: string;
+  /** variable: hace falta ya. fija: se consume siempre. */
+  clase: "variable" | "fija";
+  prioridad?: "" | "alta" | "media" | "baja";
+  cantidad?: number;
+  valor?: number;
+  inventariable?: boolean;
+  codigo_inventario?: string;
+  detalle?: string;
+  recibido?: number;
+  cubierta?: boolean;
+  cubierta_en?: string;
+};
+
+export type Recibido = {
+  id: string;
+  pedido?: string;
+  sede?: string;
+  nombre: string;
+  cantidad: number;
+  valor?: number;
+  inventariable?: boolean;
+  codigo_inventario?: string;
+  fecha?: string;
+  de_quien?: string;
+};
+
 export type Tarea = {
   id: string;
-  pedido: string;
+  pedido?: string;
   titulo: string;
   responsable?: string;
   vence?: string;
@@ -165,6 +225,8 @@ export type Tarea = {
   created: string;
   expand?: { pedido?: Pedido; responsable?: Usuario };
 };
+
+export type OpcionNecesidad = { clave: string; nombre: string; activa?: boolean };
 
 export type Config = {
   id: string;
@@ -178,6 +240,30 @@ export type Config = {
   dias_entrega_antes: number;
   feriados: string[];
   sugerencias_contra: Record<string, string>;
+  necesidades: OpcionNecesidad[];
+  condiciones?: string;
+  comodato_texto?: string;
+  comodato_revisado?: boolean;
+  comodato_inventariables?: boolean;
+  dias_aviso: number;
+  dias_seguro_antes: number;
+  porcentaje_contra: number;
+  correo_avisos?: string;
+  resumen_semanal?: boolean;
+};
+
+export type Deuda = { id: string; codigo: string; titulo: string; institucion: string; fecha: string; debe: string };
+export type Antecedentes = { cumplidos: number; deudas: Deuda[] };
+
+/** Lo que arma el servidor para la ficha de un pedido. */
+export type Ayuda = {
+  /** null: la respuesta se da por teléfono, no por escrito. */
+  mensaje: { asunto: string; texto: string } | null;
+  recordar: { convenio?: string; seguro?: string; entrega?: string };
+  seguimiento: string;
+  correo_activo: boolean;
+  correos: { tipo: string; para: string; asunto: string; estado: "en_cola" | "enviado" | "fallo"; created: string }[];
+  antecedentes: Antecedentes;
 };
 
 export type LineaHistorial = {

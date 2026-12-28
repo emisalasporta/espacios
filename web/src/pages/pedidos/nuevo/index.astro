@@ -20,9 +20,9 @@ import AppLayout from "../../../layouts/AppLayout.astro";
 </AppLayout>
 
 <script>
-  import { pb, type Institucion } from "../../../lib/pocketbase";
-  import { requiereSesion, puedeGestionar } from "../../../lib/auth";
-  import { esc, enlace, hoyInput, mensajeDeError, campoInvalido } from "../../../lib/ui";
+  import { pb, type Antecedentes, type Institucion } from "../../../lib/pocketbase";
+  import { requiereSesion, puedeCargar, veTodo } from "../../../lib/auth";
+  import { aviso, esc, enlace, fecha, hoyInput, mensajeDeError, campoInvalido } from "../../../lib/ui";
   import { htmlFormulario, activarFormulario, cuerpoDelFormulario } from "../../../lib/formularioPedido";
   import { configuracion, listaEspacios, listaSedes } from "../../../lib/datos";
 
@@ -31,7 +31,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
   const boton = document.getElementById("botonGuardar") as HTMLButtonElement;
 
   async function iniciar() {
-    if (!puedeGestionar()) {
+    if (!puedeCargar()) {
       document.getElementById("cargando")!.textContent = "Tu usuario no puede cargar pedidos.";
       return;
     }
@@ -47,6 +47,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       dias_anticipacion: cfg.dias_anticipacion,
       sedes: sedes.filter((s) => s.activa && activos.some((e) => e.sede === s.id)),
       espacios: activos.map((e) => ({ id: e.id, nombre: e.nombre, sede: e.sede, tipo: e.tipo, capacidad: e.capacidad, caracteristicas: e.caracteristicas })),
+      necesidades: cfg.necesidades,
       instituciones,
     };
     document.getElementById("cargando")!.classList.add("hidden");
@@ -58,6 +59,30 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     document.getElementById("campos")!.innerHTML = htmlFormulario(datos, "equipo");
     activarFormulario(form, datos, "equipo");
     form.classList.remove("hidden");
+    if (veTodo()) vigilarDeudas();
+  }
+
+  /** Si quien pide quedó debiendo algo, se avisa mientras se carga. */
+  function vigilarDeudas() {
+    const zona = form.querySelector<HTMLElement>("[data-antecedentes]")!;
+    const v = (n: string) => (form.elements.namedItem(n) as HTMLInputElement).value.trim();
+    let ultima = "";
+    form.addEventListener("change", async () => {
+      const q = { institucion: v("institucion"), telefono: v("solicitante_telefono"), email: v("solicitante_email") };
+      const clave = JSON.stringify(q);
+      if (clave === ultima || (!q.institucion && q.telefono.length < 7 && !q.email)) return;
+      ultima = clave;
+      try {
+        const a = await pb.send<Antecedentes>("/api/espacios/antecedentes", { method: "POST", body: q, requestKey: "antecedentes" });
+        zona.innerHTML = a.deudas.length
+          ? `<div class="disp bad"><b>Quedó debiendo de antes</b>${a.deudas
+              .map((d) => `<p><a href="${enlace("/pedidos/ficha", { id: d.id })}" target="_blank" rel="noopener">${esc(d.codigo)} · ${esc(d.titulo)}</a> (${esc(fecha(d.fecha))}): debe ${esc(d.debe)}.</p>`)
+              .join("")}</div>`
+          : "";
+      } catch {
+        /* no es indispensable para cargar el pedido */
+      }
+    });
   }
 
   form.addEventListener("submit", async (e) => {
@@ -74,6 +99,18 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     boton.textContent = "Guardando…";
     try {
       const r = await pb.send<{ id: string }>("/api/espacios/pedidos", { method: "POST", body: cuerpoDelFormulario(form) });
+      const archivos = [...((form.elements.namedItem("nota") as HTMLInputElement)?.files ?? [])];
+      if (archivos.length) {
+        try {
+          const fd = new FormData();
+          for (const a of archivos) fd.append("nota", a);
+          await pb.send(`/api/espacios/pedidos/${r.id}/nota`, { method: "POST", body: fd, requestKey: null });
+        } catch (er) {
+          // El pedido ya quedó guardado: la nota se puede sumar desde la ficha.
+          aviso("El pedido se guardó, pero la nota no se pudo subir. Sumala desde la ficha.", "error");
+          await new Promise((ok) => setTimeout(ok, 2500));
+        }
+      }
       location.href = enlace("/pedidos/ficha", { id: r.id, nuevo: "1" });
     } catch (err) {
       caja.textContent = mensajeDeError(err);

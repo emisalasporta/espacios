@@ -1,0 +1,94 @@
+---
+/**
+ * Todas las actividades fijas (deporte social, adaptado, institutos, talleres)
+ * de todas las sedes. Se cargan acá o desde la ficha de cada espacio.
+ */
+import AppLayout from "../../layouts/AppLayout.astro";
+---
+
+<AppLayout titulo="Actividades fijas" subtitulo="Lo que se repite cada semana en los espacios">
+  <div class="toolbar">
+    <label class="field"><select id="sede" aria-label="Sede"><option value="">Todas las sedes</option></select></label>
+    <label class="field"><select id="area" aria-label="Área"><option value="">Todas las áreas</option></select></label>
+    <span class="empuja"></span>
+    <button class="btn btn-primary hidden" type="button" id="nueva">Nueva actividad</button>
+  </div>
+  <div id="lista" class="apilado"><div class="vacio">Cargando…</div></div>
+</AppLayout>
+
+<script>
+  import { pb, type Actividad, type Espacio } from "../../lib/pocketbase";
+  import { requiereSesion, puedeGestionar, esResponsable, usuarioActual } from "../../lib/auth";
+  import { esc, hoyInput, fecha, mensajeDeError } from "../../lib/ui";
+  import { AREAS, DIAS, nombreDe, opciones } from "../../lib/catalogos";
+  import { listaEspacios, listaSedes } from "../../lib/datos";
+  import { modalActividad } from "../../lib/modales";
+
+  const lista = document.getElementById("lista")!;
+  const selSede = document.getElementById("sede") as HTMLSelectElement;
+  const selArea = document.getElementById("area") as HTMLSelectElement;
+  const nueva = document.getElementById("nueva") as HTMLButtonElement;
+  let actividades: Actividad[] = [];
+  let espacios: Espacio[] = [];
+
+  /** Los espacios donde esta persona puede cargar. */
+  const mios = () => {
+    const yo = usuarioActual()!;
+    const activos = espacios.filter((e) => e.activo);
+    if (puedeGestionar()) return activos;
+    return esResponsable() ? activos.filter((e) => e.responsables.includes(yo.id)) : [];
+  };
+
+  function dibujar() {
+    const hoy = hoyInput();
+    const orden = Object.keys(DIAS);
+    const puede = new Set(mios().map((e) => e.id));
+    const grupos = espacios
+      .filter((e) => !selSede.value || e.sede === selSede.value)
+      .map((e) => ({ e, suyas: actividades.filter((a) => a.espacio === e.id && (!selArea.value || a.area === selArea.value)) }))
+      .filter((g) => g.suyas.length);
+    lista.innerHTML =
+      grupos
+        .map(
+          ({ e, suyas }) => `<section class="card"><div class="panel-cab"><h2>${esc(e.nombre)}</h2><span class="nota" style="margin:0">${esc(e.expand?.sede?.nombre ?? "")}</span></div><div class="filas">${suyas
+            .map((a) => {
+              const dias = [...a.dias].sort((x, y) => orden.indexOf(x) - orden.indexOf(y)).map((d) => DIAS[d]).join(", ");
+              const terminada = a.hasta && a.hasta < hoy;
+              const cuerpo = `<span class="txt"><b>${esc(a.nombre)}</b><span>${esc([`${dias}, ${a.hora_inicio} a ${a.hora_fin}`, a.responsable_nombre, a.hasta ? `hasta el ${fecha(a.hasta)}` : ""].filter(Boolean).join(" · "))}</span></span>
+                <span class="lado">${!a.activa ? `<span class="pill neutral">Pausada</span>` : terminada ? `<span class="pill neutral">Terminó</span>` : a.area ? `<span class="pill info">${esc(nombreDe(AREAS, a.area))}</span>` : ""}</span>`;
+              return puede.has(e.id) ? `<button type="button" class="fila boton" data-id="${esc(a.id)}">${cuerpo}</button>` : `<div class="fila">${cuerpo}</div>`;
+            })
+            .join("")}</div></section>`,
+        )
+        .join("") || `<div class="card pad vacio">${actividades.length ? "No hay actividades con ese filtro." : "Todavía no hay actividades fijas cargadas."}</div>`;
+    lista.querySelectorAll<HTMLButtonElement>("[data-id]").forEach((b) =>
+      b.addEventListener("click", () => modalActividad({ actividad: actividades.find((a) => a.id === b.dataset.id), espacios: mios(), despues: cargar })),
+    );
+  }
+
+  async function cargar() {
+    try {
+      actividades = await pb.collection("esp_actividades").getFullList<Actividad>({ sort: "-activa,hora_inicio,nombre", requestKey: "acts" });
+      dibujar();
+    } catch (e) {
+      lista.innerHTML = `<div class="card pad">No se pudo cargar: ${esc(mensajeDeError(e))}</div>`;
+    }
+  }
+
+  async function iniciar() {
+    const [sedes, esp] = await Promise.all([listaSedes(), listaEspacios()]);
+    espacios = esp;
+    selSede.insertAdjacentHTML("beforeend", sedes.map((s) => `<option value="${esc(s.id)}">${esc(s.nombre)}</option>`).join(""));
+    if (sedes.length < 2) selSede.closest("label")?.classList.add("hidden");
+    selArea.insertAdjacentHTML("beforeend", opciones(AREAS));
+    if (mios().length) {
+      nueva.classList.remove("hidden");
+      nueva.addEventListener("click", () => modalActividad({ espacios: mios(), despues: cargar }));
+    }
+    selSede.addEventListener("change", dibujar);
+    selArea.addEventListener("change", dibujar);
+    await cargar();
+  }
+
+  if (requiereSesion()) iniciar().catch((e) => (lista.innerHTML = `<div class="card pad">${esc(mensajeDeError(e))}</div>`));
+</script>

@@ -13,27 +13,29 @@ import AppLayout from "../../layouts/AppLayout.astro";
     <span class="empuja"></span>
     <label class="field"><select id="sede"><option value="">Todas las sedes</option></select></label>
     <label class="field"><select id="espacio"><option value="">Todos los espacios</option></select></label>
-    <label class="chk" style="margin:0" data-solo="todo"><input type="checkbox" id="ver-actividades" /> Mostrar actividades fijas</label>
+  </div>
+  <div class="opciones" style="margin:0 0 14px">
+    <label class="chk chico"><input type="checkbox" id="ver-actividades" /> Actividades fijas</label>
+    <label class="chk chico" data-solo="pedidos"><input type="checkbox" id="ver-pendientes" /> Pedidos sin decidir</label>
   </div>
   <div class="mes-cabecera"><span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span></div>
   <div class="mes" id="mes"></div>
   <div class="leyenda">
     <span class="l-aprobado">Aprobado</span>
-    <span class="l-viable" data-solo="todo">Viable (falta convenio)</span>
-    <span class="l-pendiente" data-solo="todo">Por decidir</span>
     <span class="l-armado">Armado</span>
-    <span class="l-actividad" data-solo="todo">Actividad fija</span>
-    <span class="l-bloqueo" data-solo="todo">Bloqueado</span>
+    <span class="l-bloqueo">No disponible</span>
+    <span class="l-actividad">Actividad fija</span>
+    <span class="l-pendiente" data-solo="pedidos">Sin decidir</span>
   </div>
   <div class="card pad dia-detalle" id="detalle"></div>
 </AppLayout>
 
 <script>
   import { pb, type ItemAgenda } from "../../lib/pocketbase";
-  import { requiereSesion, veTodo, preferencia, guardarPreferencia } from "../../lib/auth";
+  import { requiereSesion, vePedidos, esResponsable, usuarioActual, preferencia, guardarPreferencia } from "../../lib/auth";
   import { esc, enlace, fechaLarga, hoyInput, mesDe, mismoMes, nombreMes, sumarMeses, mensajeDeError } from "../../lib/ui";
   import { listaEspacios, listaSedes, nombreEspacio } from "../../lib/datos";
-  import { ESTADOS } from "../../lib/catalogos";
+  import { ESTADOS, codigoCorto, porDecidir } from "../../lib/catalogos";
   import type { EstadoPedido, Espacio } from "../../lib/pocketbase";
 
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -41,7 +43,8 @@ import AppLayout from "../../layouts/AppLayout.astro";
   const detalle = $("detalle");
   const selSede = $<HTMLSelectElement>("sede");
   const selEspacio = $<HTMLSelectElement>("espacio");
-  const verAct = document.getElementById("ver-actividades") as HTMLInputElement | null;
+  const verAct = document.getElementById("ver-actividades") as HTMLInputElement;
+  let verPend: HTMLInputElement | null = null;
 
   const params = new URLSearchParams(location.search);
   let mes = /^\d{4}-\d{2}$/.test(params.get("mes") ?? "") ? `${params.get("mes")}-01` : hoyInput().slice(0, 8) + "01";
@@ -50,19 +53,23 @@ import AppLayout from "../../layouts/AppLayout.astro";
   let espacios: Espacio[] = [];
 
   function claseDe(i: ItemAgenda): string {
-    if (i.tipo === "pedido") return `pedido-${i.estado ?? "aprobado"}`;
+    if (i.tipo === "pedido") return porDecidir(i.estado as EstadoPedido) ? "pedido-pendiente" : "pedido-aprobado";
     return i.tipo;
   }
 
   function textoCorto(i: ItemAgenda): string {
     if (i.tipo === "actividad") return `${i.desde} ${i.titulo}`;
-    if (i.tipo === "bloqueo") return `Bloqueado: ${i.titulo}`;
+    if (i.tipo === "bloqueo") return `No disponible: ${i.titulo}`;
     if (i.tipo === "armado") return `${i.desde} Armado: ${i.titulo}`;
     return `${i.desde} ${i.titulo}`;
   }
 
   function visibles(): ItemAgenda[] {
-    return items.filter((i) => i.tipo !== "actividad" || verAct?.checked);
+    return items.filter((i) => {
+      if (i.tipo === "actividad") return verAct.checked;
+      if (i.tipo === "bloqueo") return true;
+      return !porDecidir(i.estado as EstadoPedido) || !!verPend?.checked;
+    });
   }
 
   function dibujarMes() {
@@ -103,9 +110,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
       .sort((a, b) => a.desde.localeCompare(b.desde) || nombreEspacio(espacios, a.espacio).localeCompare(nombreEspacio(espacios, b.espacio)));
     const titulo = fechaLarga(elegido).replace(/^./, (c) => c.toUpperCase());
     if (!lista.length) {
-      detalle.innerHTML = `<div class="section-title" style="margin-top:0">${esc(titulo)}</div><p class="nota" style="margin:0">No hay nada cargado ese día${
-        verAct && !verAct.checked ? " (las actividades fijas están ocultas)" : ""
-      }.</p>`;
+      detalle.innerHTML = `<div class="section-title" style="margin-top:0">${esc(titulo)}</div><p class="nota" style="margin:0">No hay eventos ese día.</p>`;
       return;
     }
     detalle.innerHTML = `<div class="section-title" style="margin-top:0">${esc(titulo)}</div><div class="filas">${lista
@@ -113,11 +118,12 @@ import AppLayout from "../../layouts/AppLayout.astro";
         let lado = "";
         if (i.tipo === "pedido" && i.estado) lado = `<span class="pill ${ESTADOS[i.estado as EstadoPedido]?.tono ?? "neutral"}">${esc(ESTADOS[i.estado as EstadoPedido]?.nombre ?? i.estado)}</span>`;
         else if (i.tipo === "armado") lado = `<span class="pill neutral">Armado</span>`;
-        else if (i.tipo === "bloqueo") lado = `<span class="pill bad">Bloqueado</span>`;
+        else if (i.tipo === "bloqueo") lado = `<span class="pill bad">No disponible</span>`;
         else lado = `<span class="pill neutral">Actividad fija</span>`;
-        const cuerpo = `<span class="txt"><b>${esc(i.tipo === "pedido" || i.tipo === "armado" ? `${i.numero ? "N° " + i.numero + " · " : ""}${i.titulo}` : i.titulo)}</b>
-          <span>${esc(i.desde)}–${esc(i.hasta)} · ${esc(nombreEspacio(espacios, i.espacio))}${i.detalle ? " · " + esc(i.detalle) : ""}</span></span><span class="lado">${lado}</span>`;
-        const vinculo = (i.tipo === "pedido" || i.tipo === "armado") && veTodo();
+        const cuerpo = `<span class="txt"><b>${esc(i.tipo === "pedido" || i.tipo === "armado" ? `${i.numero ? codigoCorto(i.numero) + " · " : ""}${i.titulo}` : i.titulo)}</b>
+          <span>${esc(i.desde)} a ${esc(i.hasta)} · ${esc(nombreEspacio(espacios, i.espacio))}${i.detalle ? " · " + esc(i.detalle) : ""}</span></span><span class="lado">${lado}</span>`;
+        const mio = esResponsable() && !!espacios.find((e) => e.id === i.espacio)?.responsables.includes(usuarioActual()!.id);
+        const vinculo = (i.tipo === "pedido" || i.tipo === "armado") && (vePedidos() || mio);
         return vinculo ? `<a class="fila" href="${enlace("/pedidos/ficha", { id: i.id })}">${cuerpo}</a>` : `<div class="fila">${cuerpo}</div>`;
       })
       .join("")}</div>`;
@@ -165,10 +171,12 @@ import AppLayout from "../../layouts/AppLayout.astro";
     if (pedidoEsp) selSede.value = pedidoEsp.sede;
     llenarEspacios();
     if (pedidoEsp) selEspacio.value = pedidoEsp.id;
-    if (verAct) {
-      verAct.checked = preferencia("cal_actividades", false);
-      verAct.addEventListener("change", () => {
-        guardarPreferencia("cal_actividades", verAct.checked);
+    verPend = document.getElementById("ver-pendientes") as HTMLInputElement | null;
+    for (const [c, clave] of [[verAct, "cal_actividades"], [verPend, "cal_pendientes"]] as const) {
+      if (!c) continue;
+      c.checked = preferencia(clave, false);
+      c.addEventListener("change", () => {
+        guardarPreferencia(clave, c.checked);
         dibujarMes();
       });
     }

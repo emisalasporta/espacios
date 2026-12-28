@@ -2,12 +2,12 @@
 import AppLayout from "../../layouts/AppLayout.astro";
 ---
 
-<AppLayout titulo="Pedidos" subtitulo="Todos los pedidos de espacios">
+<AppLayout titulo="Pedidos" subtitulo="Lo que piden las instituciones">
   <div class="toolbar">
-    <label class="field" style="flex:1;min-width:200px"><input type="search" id="buscar" placeholder="Buscar por número, evento, institución o contacto" /></label>
+    <label class="field" style="flex:1;min-width:200px"><input type="search" id="buscar" placeholder="Buscar por código, evento, institución o contacto" /></label>
     <label class="field"><select id="espacio"><option value="">Todos los espacios</option></select></label>
     <label class="field"><select id="periodo"><option value="futuro">Desde hoy en adelante</option><option value="todo">También los pasados</option></select></label>
-    <a class="btn btn-primary" href="/pedidos/nuevo/" data-solo="gestion">Cargar un pedido</a>
+    <a class="btn btn-primary" href="/pedidos/nuevo/" data-solo="carga">Cargar un pedido</a>
   </div>
   <div class="filtros" id="filtros"></div>
   <div class="card"><div class="filas" id="lista"><div class="vacio">Cargando…</div></div></div>
@@ -16,11 +16,12 @@ import AppLayout from "../../layouts/AppLayout.astro";
 
 <script>
   import { pb, type Pedido, type EstadoPedido } from "../../lib/pocketbase";
-  import { requiereSesion } from "../../lib/auth";
+  import { requiereSesion, esMesa } from "../../lib/auth";
   import { esc, enlace, hoyInput, mensajeDeError } from "../../lib/ui";
-  import { ESTADOS, ORDEN_ESTADOS, pillEstado, DECISIONES } from "../../lib/catalogos";
+  import { ESTADOS, ORDEN_ESTADOS, codigoCorto, pillEstado } from "../../lib/catalogos";
   import { listaEspacios, nombreEspacio } from "../../lib/datos";
   import { cuando } from "../../lib/mensajes";
+  import { contraDefinida } from "../../lib/alertas";
 
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const lista = $("lista");
@@ -34,7 +35,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
   let grupo = params.get("estado") ?? "abiertos";
   let pagina = 1;
   const GRUPOS: Record<string, { nombre: string; estados: EstadoPedido[] }> = {
-    abiertos: { nombre: "Abiertos", estados: ["pendiente", "evaluacion", "viable"] },
+    abiertos: { nombre: "Abiertos", estados: ["pendiente", "evaluacion", "aprobado", "en_proceso", "finalizado"] },
     ...Object.fromEntries(ORDEN_ESTADOS.map((e) => [e, { nombre: ESTADOS[e].nombre, estados: [e] }])),
     todos: { nombre: "Todos", estados: [] },
   };
@@ -42,7 +43,8 @@ import AppLayout from "../../layouts/AppLayout.astro";
   function filtro(conGrupo = true): string {
     const partes: string[] = [];
     const hoy = hoyInput();
-    if (selPeriodo.value === "futuro") partes.push(pb.filter("fecha_hasta >= {:hoy}", { hoy }));
+    // Lo que ya pasó y sigue abierto se muestra siempre: falta cerrarlo.
+    if (selPeriodo.value === "futuro") partes.push(pb.filter("(fecha_hasta >= {:hoy} || estado = 'finalizado')", { hoy }));
     if (selEspacio.value) partes.push(pb.filter("espacio = {:e}", { e: selEspacio.value }));
     const q = buscar.value.trim();
     if (q) {
@@ -51,7 +53,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
         "titulo ~ {:q} || institucion_nombre ~ {:q} || solicitante_nombre ~ {:q} || solicitante_telefono ~ {:q}",
         { q },
       );
-      partes.push(/^\s*n?°?\s*\d+\s*$/i.test(q) && n ? `(${texto} || numero = ${n})` : `(${texto})`);
+      partes.push(/^\s*(e|n)?\s*[-°]?\s*\d+\s*$/i.test(q) && n ? `(${texto} || numero = ${n})` : `(${texto})`);
     }
     const g = GRUPOS[grupo];
     if (conGrupo && g?.estados.length) partes.push("(" + g.estados.map((e) => `estado = "${e}"`).join(" || ") + ")");
@@ -65,8 +67,10 @@ import AppLayout from "../../layouts/AppLayout.astro";
     });
     const c: Record<string, number> = { todos: todos.length };
     for (const p of todos) c[p.estado] = (c[p.estado] ?? 0) + 1;
-    c.abiertos = (c.pendiente ?? 0) + (c.evaluacion ?? 0) + (c.viable ?? 0);
+    c.abiertos = GRUPOS.abiertos.estados.reduce((t, e) => t + (c[e] ?? 0), 0);
     filtros.innerHTML = Object.entries(GRUPOS)
+      // Los estados vacíos no ocupan lugar.
+      .filter(([k]) => k === "abiertos" || k === "todos" || k === grupo || c[k])
       .map(([k, g]) => `<button type="button" data-g="${k}" class="${k === grupo ? "on" : ""}">${esc(g.nombre)}<span class="c">${c[k] ?? 0}</span></button>`)
       .join("");
     filtros.querySelectorAll<HTMLButtonElement>("button").forEach((b) =>
@@ -91,11 +95,15 @@ import AppLayout from "../../layouts/AppLayout.astro";
       const html = res.items
         .map((p) => {
           const marcas = [
-            DECISIONES.includes(p.estado) && !p.avisado ? `<span class="urg-hoy">sin avisar</span>` : "",
-            p.estado === "viable" && !p.contra_exenta && !p.convenio_firmado ? `<span>falta convenio</span>` : "",
-          ].filter(Boolean).join("");
+            p.estado === "aprobado" && !p.avisado ? `<span class="urg-hoy">sin avisar</span>` : "",
+            p.estado === "inviable" && !p.avisado && !p.se_bajo ? `<span class="urg-hoy">falta llamar</span>` : "",
+            p.estado === "aprobado" && !p.convenio_firmado ? `<span>falta el comodato</span>` : "",
+            !esMesa() && (p.estado === "aprobado" || p.estado === "finalizado") && !p.contra_entregada && !p.contra_exenta
+              ? `<span>${contraDefinida(p) ? "falta la contraprestación" : "falta definir qué se pide"}</span>`
+              : "",
+          ].filter(Boolean).slice(0, 2).join("");
           return `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}">
-            <span class="n">${p.numero}</span>
+            <span class="n">${codigoCorto(p.numero)}</span>
             <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(p.institucion_nombre)} · ${esc(nombreEspacio(espacios, p.espacio))}</span><span>${esc(cuando(p))}</span></span>
             <span class="lado">${pillEstado(p.estado)}${marcas}</span></a>`;
         })

@@ -1,221 +1,213 @@
 ---
 /**
- * Inicio: lo que hay que mirar hoy. Cada panel se puede esconder (queda
- * guardado en este navegador) y se vuelve a mostrar con un toque.
+ * Inicio: lo que hay que mirar hoy. Solo aparece lo que tiene algo adentro;
+ * lo que está al día se resume en un renglón.
  */
 import AppLayout from "../layouts/AppLayout.astro";
 ---
 
 <AppLayout titulo="Inicio" subtitulo="Lo que hay que mirar hoy">
-  <div class="toolbar" data-solo="gestion">
+  <div class="toolbar" data-solo="carga">
     <a class="btn btn-primary" href="/pedidos/nuevo/">Cargar un pedido</a>
     <a class="btn btn-ghost" href="/calendario/">Ver el calendario</a>
   </div>
+  <div id="preparar"></div>
   <div id="paneles" class="paneles"><div class="vacio">Cargando…</div></div>
-  <div id="ocultos" class="ocultos hidden"></div>
+  <p id="al-dia" class="nota hidden"></p>
 </AppLayout>
 
 <script>
-  import { pb, type Pedido, type Tarea, type ItemAgenda } from "../lib/pocketbase";
-  import { requiereSesion, usuarioActual, veTodo, esResponsable, preferencia, guardarPreferencia, puedeGestionar } from "../lib/auth";
+  import { pb, type Espacio, type ItemAgenda, type Pedido, type Tarea } from "../lib/pocketbase";
+  import { requiereSesion, usuarioActual, veTodo, esResponsable, esMesa, puedeGestionar, esDireccion, esAdmin } from "../lib/auth";
   import { esc, enlace, hoyInput, mensajeDeError } from "../lib/ui";
-  import { pillEstado, ESTADOS_TAREA } from "../lib/catalogos";
-  import { listaEspacios, nombreEspacio } from "../lib/datos";
+  import { codigoCorto, pillEstado, ESTADOS_TAREA } from "../lib/catalogos";
+  import { configuracion, listaEspacios, listaSedes, listaUsuarios, nombreEspacio } from "../lib/datos";
   import {
-    paraResponder, faltaAvisar, conveniosPorFirmar, contraPorEntregar, proximos, tareasAbiertas, textoPlazo, sumarDias, type Alerta,
+    paraResponder, faltaAvisar, faltaLlamar, comodatosPorFirmar, segurosPorPresentar, contraPorEntregar, contraDefinida, faltaParaCompletar, porCerrar, proximos, tareasAbiertas, textoPlazo, sumarDias, type Alerta,
   } from "../lib/alertas";
   import { diaCorto } from "../lib/mensajes";
 
   const zona = document.getElementById("paneles")!;
-  const zonaOcultos = document.getElementById("ocultos")!;
+  const alDia = document.getElementById("al-dia")!;
 
-  type Panel = { id: string; titulo: string; cuenta: number; alerta?: boolean; html: string; vacio: string };
+  type Panel = { titulo: string; filas: string[]; alerta?: boolean; siVacio: string; nota?: string };
+  const TOPE = 6;
 
-  function filaAlerta(a: Alerta, hoy: string, espacios: Awaited<ReturnType<typeof listaEspacios>>, detalle?: string): string {
-    const p = a.pedido;
+  function fila(p: Pedido, espacios: Espacio[], lado: string): string {
     return `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}">
-      <span class="n">${p.numero}</span>
-      <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(p.institucion_nombre)} · ${esc(nombreEspacio(espacios, p.espacio, false))} · ${esc(
-        diaCorto(p.fecha_desde),
-      )}</span></span>
-      <span class="lado"><span class="urg-${a.urgencia}">${esc(detalle ?? textoPlazo(a.fecha, hoy))}</span>${pillEstado(p.estado)}</span>
+      <span class="n">${codigoCorto(p.numero)}</span>
+      <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(p.institucion_nombre)} · ${esc(nombreEspacio(espacios, p.espacio, false))} · ${esc(diaCorto(p.fecha_desde))}</span></span>
+      <span class="lado">${lado}</span>
     </a>`;
   }
+  const filaAlerta = (a: Alerta, hoy: string, espacios: Espacio[], detalle?: string) =>
+    fila(a.pedido, espacios, `<span class="urg-${a.urgencia}">${esc(detalle ?? textoPlazo(a.fecha, hoy))}</span>`);
 
-  function dibujar(paneles: Panel[]) {
-    const ocultos = preferencia<string[]>("inicio_ocultos", []);
-    const visibles = paneles.filter((p) => !ocultos.includes(p.id));
-    zona.innerHTML = visibles.length
-      ? visibles
+  function dibujar(paneles: Panel[], vacio = "Está todo al día.") {
+    const con = paneles.filter((p) => p.filas.length);
+    zona.innerHTML = con.length
+      ? con
           .map(
-            (p) => `<section class="panel" data-panel="${p.id}">
-          <div class="panel-cab"><h2>${esc(p.titulo)}</h2><span class="cuenta${p.alerta && p.cuenta ? " alerta" : ""}">${p.cuenta}</span>
-            <button class="ocultar" type="button" data-ocultar="${p.id}" title="Esconder este panel">Esconder</button></div>
-          ${p.cuenta ? `<div class="filas">${p.html}</div>` : `<div class="panel-vacio">${esc(p.vacio)}</div>`}
+            (p) => `<section class="panel">
+          <div class="panel-cab"><h2>${esc(p.titulo)}</h2><span class="cuenta${p.alerta ? " alerta" : ""}">${p.filas.length}</span></div>
+          <div class="filas">${p.filas.slice(0, TOPE).join("")}</div>
+          ${p.filas.length > TOPE ? `<details class="panel-mas"><summary>Ver ${p.filas.length - TOPE} más</summary><div class="filas">${p.filas.slice(TOPE).join("")}</div></details>` : ""}
         </section>`,
           )
           .join("")
-      : `<div class="vacio">Escondiste todos los paneles.</div>`;
-    const lista = paneles.filter((p) => ocultos.includes(p.id));
-    zonaOcultos.classList.toggle("hidden", !lista.length);
-    zonaOcultos.innerHTML = lista.length
-      ? `Escondidos: ${lista.map((p) => `<button class="btn btn-sm btn-ghost" type="button" data-mostrar="${p.id}">${esc(p.titulo)} (${p.cuenta})</button>`).join("")}`
-      : "";
-    document.querySelectorAll<HTMLButtonElement>("[data-ocultar]").forEach((b) =>
-      b.addEventListener("click", () => {
-        guardarPreferencia("inicio_ocultos", [...ocultos, b.dataset.ocultar]);
-        dibujar(paneles);
-      }),
-    );
-    document.querySelectorAll<HTMLButtonElement>("[data-mostrar]").forEach((b) =>
-      b.addEventListener("click", () => {
-        guardarPreferencia("inicio_ocultos", ocultos.filter((x) => x !== b.dataset.mostrar));
-        dibujar(paneles);
-      }),
-    );
+      : `<div class="card pad vacio">${esc(vacio)}</div>`;
+    const sin = paneles.filter((p) => !p.filas.length).map((p) => p.siVacio).filter(Boolean);
+    alDia.classList.toggle("hidden", !con.length || !sin.length);
+    alDia.textContent = sin.length ? `Al día: ${sin.join(", ")}.` : "";
   }
+
+  /** Para la dirección: lo que falta cargar para que la plataforma sirva. */
+  async function preparar() {
+    const caja = document.getElementById("preparar")!;
+    const [cfg, sedes, espacios, usuarios, sis] = await Promise.all([
+      configuracion(), listaSedes(), listaEspacios(), listaUsuarios(), pb.send<{ correo: boolean }>("/api/espacios/sistema", { method: "GET", requestKey: "sistema" }),
+    ]);
+    const activos = espacios.filter((e) => e.activo);
+    const falta: { que: string; ruta: string }[] = [];
+    if (!sedes.length || !activos.length) falta.push({ que: "Cargar las sedes y los espacios", ruta: "/espacios/" });
+    else {
+      const sinCapacidad = activos.filter((e) => !e.capacidad).length;
+      if (sinCapacidad) falta.push({ que: sinCapacidad === 1 ? "Poner la capacidad de un espacio" : `Poner la capacidad de ${sinCapacidad} espacios`, ruta: "/espacios/" });
+      const sinValor = activos.filter((e) => !e.valor_hora).length;
+      if (sinValor) falta.push({ que: "Poner el valor por hora de los espacios, para calcular la contraprestación", ruta: "/espacios/" });
+      if (sedes.some((s) => s.activa && !s.encargado_nombre)) falta.push({ que: "Anotar el encargado de cada sede", ruta: "/espacios/" });
+    }
+    if (!cfg.contacto_telefono && !cfg.contacto_email) falta.push({ que: "Poner un teléfono o correo de contacto", ruta: "/configuracion/#parametros" });
+    if (!cfg.lugar_convenio) falta.push({ que: "Decir dónde se firma el comodato", ruta: "/configuracion/#parametros" });
+    if (!cfg.comodato_revisado) falta.push({ que: "Revisar el texto del comodato con el área legal", ruta: "/configuracion/#comodato" });
+    if (!sis.correo) falta.push({ que: "Conectar el correo automático", ruta: "/configuracion/#correos" });
+    if (esAdmin() && usuarios.filter((u) => u.activo).length < 2) falta.push({ que: "Crear los usuarios del equipo", ruta: "/configuracion/#usuarios" });
+    if (!falta.length) return;
+    caja.innerHTML = `<details class="card pad preparar"${pocosPedidos ? " open" : ""}><summary><b>Para dejarla lista</b> <span class="cuenta">${falta.length}</span></summary>
+      <ul>${falta.map((f) => `<li><a href="${f.ruta}">${esc(f.que)}</a></li>`).join("")}</ul></details>`;
+  }
+  let pocosPedidos = true;
 
   async function paraEquipo() {
     const hoy = hoyInput();
     const yo = usuarioActual()!;
-    const [pedidos, tareas, espacios] = await Promise.all([
+    const [pedidos, tareas, espacios, cfg] = await Promise.all([
       pb.collection("esp_pedidos").getFullList<Pedido>({
-        filter: pb.filter("fecha_hasta >= {:desde} || estado = 'pendiente' || estado = 'evaluacion'", { desde: sumarDias(hoy, -30) }),
-        sort: "fecha_desde",
-        requestKey: "inicio_pedidos",
+        filter: pb.filter("estado != 'completado' && (fecha_hasta >= {:hoy} || estado != 'inviable')", { hoy }), sort: "fecha_desde", requestKey: "inicio_pedidos",
       }),
       pb.collection("esp_tareas").getFullList<Tarea>({ filter: "estado != 'hecha'", expand: "pedido", sort: "vence", requestKey: "inicio_tareas" }),
       listaEspacios(),
+      configuracion(),
     ]);
+    pocosPedidos = pedidos.length < 5;
+    const margen = cfg.dias_aviso || 5;
+    const apura = (l: Alerta[]) => l.some((a) => a.urgencia === "vencido" || a.urgencia === "hoy");
 
     const responder = paraResponder(pedidos, hoy);
+    const llamar = faltaLlamar(pedidos, hoy);
     const avisar = faltaAvisar(pedidos, hoy);
-    const convenios = conveniosPorFirmar(pedidos, hoy);
-    const entregas = contraPorEntregar(pedidos, hoy);
+    const comodatos = comodatosPorFirmar(pedidos, hoy);
+    const seguros = segurosPorPresentar(pedidos, hoy, margen);
+    const entregas = contraPorEntregar(pedidos, hoy, margen);
+    const definir = pedidos.filter((p) => p.estado === "aprobado" && !contraDefinida(p));
+    const cerrar = porCerrar(pedidos);
     const semana = proximos(pedidos, hoy, 7);
-    const mias = tareasAbiertas(tareas, yo.id, hoy, true);
-    const atrasadas = (l: Alerta[]) => l.some((a) => a.urgencia === "vencido" || a.urgencia === "hoy");
+    const mias = puedeGestionar() ? tareasAbiertas(tareas, yo.id, hoy, true) : [];
 
-    const paneles: Panel[] = [
-      {
-        id: "responder",
-        titulo: "Para responder",
-        cuenta: responder.length,
-        alerta: atrasadas(responder),
-        html: responder.map((a) => filaAlerta(a, hoy, espacios)).join(""),
-        vacio: "No hay pedidos esperando respuesta.",
-      },
-      {
-        id: "avisar",
-        titulo: "Falta avisar a la institución",
-        cuenta: avisar.length,
-        alerta: atrasadas(avisar),
-        html: avisar.map((a) => filaAlerta(a, hoy, espacios, a.urgencia === "vencido" ? "sin avisar hace días" : "decidido, sin avisar")).join(""),
-        vacio: "Todas las respuestas están avisadas.",
-      },
-      {
-        id: "convenios",
-        titulo: "Convenios por firmar",
-        cuenta: convenios.length,
-        alerta: atrasadas(convenios),
-        html: convenios.map((a) => filaAlerta(a, hoy, espacios)).join(""),
-        vacio: "No hay convenios pendientes.",
-      },
-      {
-        id: "entregas",
-        titulo: "Contraprestaciones por entregar",
-        cuenta: entregas.length,
-        alerta: atrasadas(entregas),
-        html: entregas.map((a) => filaAlerta(a, hoy, espacios)).join(""),
-        vacio: "No hay entregas pendientes.",
-      },
-      {
-        id: "semana",
-        titulo: "Eventos de esta semana",
-        cuenta: semana.length,
-        html: semana
-          .map(
-            (p) => `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}"><span class="n">${p.numero}</span>
-            <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(nombreEspacio(espacios, p.espacio))}</span></span>
-            <span class="lado"><span>${esc(diaCorto(p.fecha_desde))}</span><span>${esc(p.hora_inicio)}–${esc(p.hora_fin)}</span></span></a>`,
-          )
-          .join(""),
-        vacio: "No hay eventos aprobados en los próximos 7 días.",
-      },
-      {
-        id: "tareas",
-        titulo: "Tareas mías y sin asignar",
-        cuenta: mias.length,
-        alerta: mias.some((t) => t.urgencia === "vencido"),
-        html: mias
-          .map(({ tarea: t, urgencia }) => {
+    dibujar(
+      [
+        { titulo: "Para responder", filas: responder.map((a) => fila(a.pedido, espacios, `<span class="urg-${a.urgencia}">${esc(textoPlazo(a.fecha, hoy))}</span>${pillEstado(a.pedido.estado)}`)), alerta: apura(responder), siVacio: "respuestas" },
+        { titulo: "Llamar por teléfono: no se puede", filas: llamar.map((a) => filaAlerta(a, hoy, espacios, a.pedido.solicitante_telefono || "sin teléfono")), alerta: true, siVacio: "" },
+        { titulo: "Aprobados sin avisar", filas: avisar.map((a) => filaAlerta(a, hoy, espacios, a.urgencia === "vencido" ? "hace varios días" : "aprobado hoy")), alerta: apura(avisar), siVacio: "avisos" },
+        { titulo: "Comodatos por firmar", filas: comodatos.map((a) => filaAlerta(a, hoy, espacios)), alerta: apura(comodatos), siVacio: "comodatos" },
+        { titulo: "Falta definir qué se pide", filas: definir.map((p) => fila(p, espacios, "")), siVacio: "" },
+        { titulo: "Seguros que vencen", filas: seguros.map((a) => filaAlerta(a, hoy, espacios)), alerta: apura(seguros), siVacio: "seguros" },
+        { titulo: "Contraprestaciones que faltan", filas: entregas.map((a) => filaAlerta(a, hoy, espacios)), alerta: apura(entregas), siVacio: "contraprestaciones" },
+        { titulo: "Eventos para cerrar", filas: cerrar.map((p) => fila(p, espacios, `<span>${esc(faltaParaCompletar(p).length ? "falta " + faltaParaCompletar(p)[0] : "ya se puede completar")}</span>`)), siVacio: "" },
+        { titulo: "Esta semana", filas: semana.map((p) => fila(p, espacios, `<span>${esc(p.hora_inicio)} a ${esc(p.hora_fin)}</span>`)), siVacio: "" },
+        {
+          titulo: "Tareas mías y sin asignar",
+          alerta: mias.some((t) => t.urgencia === "vencido"),
+          filas: mias.map(({ tarea: t, urgencia }) => {
             const p = t.expand?.pedido;
-            return `<a class="fila" href="${p ? enlace("/pedidos/ficha", { id: p.id }) : "/tareas/"}"><span class="txt"><b>${esc(t.titulo)}</b><span>${
-              p ? esc(p.titulo) : ""
-            }</span></span><span class="lado"><span class="urg-${urgencia}">${t.vence ? esc(textoPlazo(t.vence, hoy)) : ""}</span><span class="pill ${
-              ESTADOS_TAREA[t.estado].tono
-            }">${ESTADOS_TAREA[t.estado].nombre}</span></span></a>`;
-          })
-          .join(""),
-        vacio: "No tenés tareas abiertas.",
-      },
-    ];
-    // Quien solo mira no necesita las tareas.
-    dibujar(puedeGestionar() ? paneles : paneles.filter((p) => p.id !== "tareas"));
+            return `<a class="fila" href="${p ? enlace("/pedidos/ficha", { id: p.id }) : "/tareas/"}"><span class="txt"><b>${esc(t.titulo)}</b><span>${p ? esc(p.titulo) : "Tarea suelta"}</span></span>
+              <span class="lado"><span class="urg-${urgencia}">${t.vence ? esc(textoPlazo(t.vence, hoy)) : ""}</span>${t.estado === "en_proceso" ? `<span class="pill info">${ESTADOS_TAREA.en_proceso.nombre}</span>` : ""}</span></a>`;
+          }),
+          siVacio: puedeGestionar() ? "tareas" : "",
+        },
+      ],
+      "Está todo al día: no hay pedidos esperando.",
+    );
+    if (esDireccion()) await preparar();
+  }
+
+  /** Mesa de entrada: qué entró y cómo va, sin nada interno. */
+  async function paraMesa() {
+    const hoy = hoyInput();
+    const [pedidos, espacios] = await Promise.all([
+      pb.collection("esp_pedidos").getFullList<Pedido>({ filter: pb.filter("fecha_hasta >= {:hoy}", { hoy }), sort: "-created", requestKey: "inicio_mesa" }),
+      listaEspacios(),
+    ]);
+    const firmar = comodatosPorFirmar(pedidos, hoy);
+    dibujar(
+      [
+        { titulo: "Vienen a firmar el comodato", filas: firmar.map((a) => filaAlerta(a, hoy, espacios)), siVacio: "" },
+        { titulo: "Últimos pedidos", filas: pedidos.slice(0, 20).map((p) => fila(p, espacios, pillEstado(p.estado))), siVacio: "" },
+      ],
+      "Todavía no hay pedidos cargados.",
+    );
   }
 
   async function paraResponsable() {
     const hoy = hoyInput();
     const yo = usuarioActual()!;
-    const espacios = (await listaEspacios()).filter((e) => e.responsables.includes(yo.id));
+    const [todos, pedidos] = await Promise.all([
+      listaEspacios(),
+      pb.collection("esp_pedidos").getFullList<Pedido>({ filter: "estado = 'finalizado' || estado = 'en_proceso'", sort: "fecha_desde", requestKey: "inicio_resp" }),
+    ]);
+    const espacios = todos.filter((e) => e.responsables.includes(yo.id));
     if (!espacios.length) {
       zona.innerHTML = `<div class="card pad">Todavía no tenés espacios a cargo. Pedile a la dirección que te asigne el tuyo.</div>`;
       return;
     }
     const agendas = await Promise.all(
       espacios.map((e) =>
-        pb.send<{ items: ItemAgenda[] }>("/api/espacios/agenda", {
-          query: { desde: hoy, hasta: sumarDias(hoy, 13), espacio: e.id },
-          requestKey: "ag_" + e.id,
-        }),
+        pb.send<{ items: ItemAgenda[] }>("/api/espacios/agenda", { query: { desde: hoy, hasta: sumarDias(hoy, 13), espacio: e.id }, requestKey: "ag_" + e.id }),
       ),
     );
-    const eventos = agendas.flatMap((a) => a.items).filter((i) => i.tipo === "pedido" || i.tipo === "armado" || i.tipo === "bloqueo");
+    const eventos = agendas.flatMap((a) => a.items).filter((i) => i.tipo !== "actividad");
     eventos.sort((a, b) => (a.fecha + a.desde < b.fecha + b.desde ? -1 : 1));
-    const paneles: Panel[] = [
-      {
-        id: "r_eventos",
-        titulo: "Eventos en tus espacios (próximas 2 semanas)",
-        cuenta: eventos.length,
-        html: eventos
-          .map(
-            (i) => `<div class="fila"><span class="txt"><b>${esc(i.titulo)}${i.tipo === "armado" ? " (armado)" : ""}${
-              i.tipo === "bloqueo" ? " (bloqueo)" : ""
-            }</b><span>${esc(nombreEspacio(espacios, i.espacio))}${i.detalle ? " · " + esc(i.detalle) : ""}</span></span>
-            <span class="lado"><span>${esc(diaCorto(i.fecha))}</span><span>${esc(i.desde)}–${esc(i.hasta)}</span></span></div>`,
-          )
-          .join(""),
-        vacio: "No hay eventos en tus espacios en las próximas dos semanas.",
-      },
-      {
-        id: "r_espacios",
-        titulo: "Tus espacios",
-        cuenta: espacios.length,
-        html: espacios
-          .map(
-            (e) => `<a class="fila" href="${enlace("/espacios/ficha", { id: e.id })}"><span class="txt"><b>${esc(e.nombre)}</b><span>${esc(
-              e.expand?.sede?.nombre ?? "",
-            )}</span></span><span class="lado">Ver actividades</span></a>`,
-          )
-          .join(""),
-        vacio: "",
-      },
-    ];
-    dibujar(paneles);
+    dibujar(
+      [
+        {
+          titulo: "Falta anotar cómo quedó el espacio",
+          alerta: true,
+          filas: pedidos.filter((p) => p.estado === "finalizado" && !p.devolucion).map((p) => fila(p, espacios, "")),
+          siVacio: "",
+        },
+        {
+          titulo: "Próximas dos semanas en tus espacios",
+          filas: eventos.map((i) => {
+            const cuerpo = `<span class="txt"><b>${esc(i.titulo)}${i.tipo === "armado" ? " (armado)" : i.tipo === "bloqueo" ? " (no disponible)" : ""}</b><span>${esc(nombreEspacio(espacios, i.espacio, false))}${i.detalle ? " · " + esc(i.detalle) : ""}</span></span>
+              <span class="lado"><span>${esc(diaCorto(i.fecha))}</span><span>${esc(i.desde)} a ${esc(i.hasta)}</span></span>`;
+            return i.tipo === "bloqueo" ? `<div class="fila">${cuerpo}</div>` : `<a class="fila" href="${enlace("/pedidos/ficha", { id: i.id })}">${cuerpo}</a>`;
+          }),
+          siVacio: "eventos (no hay en las próximas dos semanas)",
+        },
+        {
+          titulo: "Tus espacios",
+          filas: espacios.map(
+            (e) => `<a class="fila" href="${enlace("/espacios/ficha", { id: e.id })}"><span class="txt"><b>${esc(e.nombre)}</b><span>${esc(e.expand?.sede?.nombre ?? "")}</span></span></a>`,
+          ),
+          siVacio: "",
+        },
+      ],
+    );
   }
 
   if (requiereSesion()) {
-    (veTodo() ? paraEquipo() : esResponsable() ? paraResponsable() : Promise.resolve(dibujar([]))).catch((e) => {
+    (veTodo() ? paraEquipo() : esMesa() ? paraMesa() : esResponsable() ? paraResponsable() : Promise.resolve(dibujar([]))).catch((e) => {
+      if ((e as { isAbort?: boolean })?.isAbort) return;
       zona.innerHTML = `<div class="card pad">No se pudo cargar el inicio: ${esc(mensajeDeError(e))}</div>`;
     });
   }
