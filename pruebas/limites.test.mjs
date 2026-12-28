@@ -14,7 +14,7 @@ after(() => S && S.cerrar());
 
 const pedido = (i) => ({
   institucion_nombre: `Club ${i}`, institucion_tipo: "club", solicitante_nombre: "Ana Pérez", solicitante_telefono: "3834000000",
-  titulo: `Torneo ${i}`, tipo_evento: "deportivo", asistentes: 50, espacio: esp, fecha_desde: dentroDe(40 + (i % 5)), hora_inicio: "09:00", hora_fin: "12:00",
+  solicitante_email: "ana@ejemplo.com", acepta_condiciones: true, titulo: `Torneo ${i}`, tipo_evento: "deportivo", asistentes: 50, espacio: esp, fecha_desde: dentroDe(40 + (i % 5)), hora_inicio: "09:00", hora_fin: "12:00",
 });
 
 test("20 pedidos al mismo tiempo: todos entran y con números distintos", async () => {

@@ -70,7 +70,71 @@ function config(r) {
     sug = null;
   }
   if (!sug || typeof sug !== "object" || Array.isArray(sug)) err.push("Las sugerencias de contraprestación no tienen el formato correcto.");
+  n("dias_aviso", 0, 60, "Días de aviso antes de un vencimiento");
+  n("dias_seguro_antes", 0, 60, "Días antes para presentar el seguro");
+  n("porcentaje_contra", 0, 100, "Porcentaje de la contraprestación");
+  let nec = [];
+  try {
+    nec = JSON.parse(toString(r.get("necesidades")) || "[]");
+  } catch (_) {
+    nec = null;
+  }
+  if (!Array.isArray(nec)) err.push("Lo que se puede pedir tiene que ser una lista.");
+  else {
+    const vistas = {};
+    const limpias = [];
+    for (let i = 0; i < nec.length && i < 60; i++) {
+      const x = nec[i] || {};
+      const nombre = String(x.nombre || "").replace(/\s+/g, " ").trim().slice(0, 80);
+      if (nombre.length < 2) continue;
+      let clave = String(x.clave || "").replace(/[^a-z0-9_]/g, "").slice(0, 40);
+      if (!clave) {
+        clave = nombre.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 36) || "opcion";
+        let c = clave;
+        let k = 2;
+        while (vistas[c]) c = clave + "_" + k++;
+        clave = c;
+      }
+      if (vistas[clave]) continue;
+      vistas[clave] = 1;
+      limpias.push({ clave: clave, nombre: nombre, activa: x.activa !== false });
+    }
+    if (!limpias.length) err.push("Dejá al menos una cosa que se pueda pedir.");
+    r.set("necesidades", limpias);
+  }
+  const correos = String(r.getString("correo_avisos") || "").split(/[\s,;]+/).filter((x) => x);
+  for (let i = 0; i < correos.length; i++) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correos[i])) {
+      err.push(`«${correos[i]}» no parece un correo.`);
+      break;
+    }
+  }
+  r.set("correo_avisos", correos.join(", "));
   falla(err);
+}
+
+/** Necesidades: el responsable, solo las de sus sedes; las fijas, con prioridad. */
+function necesidad(app, auth, r) {
+  if (!r.getString("clase")) r.set("clase", "variable");
+  if (r.getString("clase") === "fija") {
+    if (!r.getString("prioridad")) r.set("prioridad", "media");
+    r.set("cubierta", false);
+    r.set("cubierta_en", "");
+  } else r.set("prioridad", "");
+  if (!r.getBool("inventariable")) r.set("codigo_inventario", "");
+  if (r.getBool("cubierta") && !r.getString("cubierta_en")) r.set("cubierta_en", A.hoy());
+  if (!r.getBool("cubierta")) r.set("cubierta_en", "");
+  let rol = "";
+  try {
+    rol = auth && auth.collection().name === "usuarios" ? auth.getString("rol") : "";
+  } catch (_) {
+    rol = "";
+  }
+  if (rol !== "responsable") return;
+  const suyos = r.getString("sede")
+    ? app.findRecordsByFilter("esp_espacios", "sede = {:s} && responsables.id ?= {:u}", "", 1, 0, { s: r.getString("sede"), u: auth.id })
+    : [];
+  if (!suyos.length) throw new ForbiddenError("Solo podés cargar lo que falta en las sedes donde tenés un espacio a cargo.");
 }
 
 /**
@@ -95,4 +159,4 @@ function actividadDelResponsable(app, auth, r) {
     throw new ForbiddenError("Solo podés cargar actividades en los espacios a tu cargo.");
 }
 
-module.exports = { actividad, actividadDelResponsable, bloqueo, config };
+module.exports = { actividad, actividadDelResponsable, bloqueo, config, necesidad };

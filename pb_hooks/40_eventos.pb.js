@@ -7,7 +7,7 @@
  */
 const COLECCIONES_EVENTOS = [
   "esp_sedes", "esp_espacios", "esp_actividades", "esp_bloqueos",
-  "esp_instituciones", "esp_pedidos", "esp_tareas", "usuarios",
+  "esp_instituciones", "esp_pedidos", "esp_tareas", "esp_necesidades", "usuarios",
 ];
 
 onRecordCreate((e) => {

@@ -2,9 +2,9 @@
 
 /**
  * Reglas de los pedidos: cómo entran, qué estados pueden tomar y qué hace
- * falta para cada paso. La usan `10_pedidos.pb.js` (rutas y ganchos).
+ * falta para cada paso.
  *
- * Principio que se acordó en la charla del 3/12: el sistema ORDENA Y AVISA,
+ * Principio: el sistema ORDENA Y AVISA,
  * pero la decisión la toma el equipo. Por eso casi nada se bloquea: se exige
  * que quede escrito el porqué (un motivo, quién pidió la excepción) y queda
  * en el historial.
@@ -13,6 +13,8 @@
 const A = require(`${__hooks}/lib_agenda.js`);
 
 const ROLES_GESTION = ["admin", "director", "equipo"];
+/** Quiénes cargan pedidos que llegan por nota, teléfono o en persona. */
+const ROLES_CARGA = ["admin", "director", "equipo", "mesa"];
 const ROLES_DIRECCION = ["admin", "director"];
 const ROLES_LECTURA = ["admin", "director", "equipo", "autoridad", "integracion"];
 
@@ -21,41 +23,41 @@ const TIPOS_INSTITUCION = [
   "municipio", "organizacion_social", "empresa", "particular", "otro",
 ];
 const TIPOS_EVENTO = ["deportivo", "escolar", "cultural", "institucional", "comunitario", "capacitacion", "otro"];
-const NECESIDADES = [
-  "sillas", "mesas", "sonido", "escenario", "electricidad", "pantalla",
-  "iluminacion", "vestuarios", "banos", "limpieza", "seguridad", "otro",
-];
 
 const NOMBRE_ESTADO = {
   pendiente: "Pendiente",
   evaluacion: "En evaluación",
-  viable: "Viable, falta convenio",
   aprobado: "Aprobado",
-  inviable: "No se puede",
-  cancelado: "Cancelado",
-};
-
-const NOMBRE_NECESIDAD = {
-  sillas: "Sillas", mesas: "Mesas", sonido: "Sonido", escenario: "Escenario",
-  electricidad: "Electricidad y enchufes", pantalla: "Pantalla o proyector",
-  iluminacion: "Iluminación", vestuarios: "Vestuarios", banos: "Baños habilitados",
-  limpieza: "Limpieza", seguridad: "Seguridad", otro: "Otros pedidos",
+  en_proceso: "En proceso",
+  finalizado: "Finalizado",
+  completado: "Completado",
+  inviable: "Inviable",
 };
 
 /**
- * Pasos permitidos entre estados. Volver atrás desde un estado cerrado
- * (aprobado, no se puede, cancelado) es "reabrir": solo la dirección.
+ * Pasos que puede dar una persona. «En proceso» y «finalizado» no se eligen:
+ * los pone el sistema según la fecha del evento (ver estadoPorFecha).
+ * Volver atrás desde un estado cerrado es "reabrir": solo la dirección.
  */
 const PASOS = {
-  pendiente: ["evaluacion", "viable", "aprobado", "inviable", "cancelado"],
-  evaluacion: ["pendiente", "viable", "aprobado", "inviable", "cancelado"],
-  viable: ["evaluacion", "aprobado", "inviable", "cancelado"],
-  aprobado: ["evaluacion", "cancelado"],
+  pendiente: ["evaluacion", "aprobado", "inviable"],
+  evaluacion: ["pendiente", "aprobado", "inviable"],
+  aprobado: ["evaluacion", "inviable"],
+  en_proceso: ["inviable"],
+  finalizado: ["completado"],
+  completado: ["finalizado"],
   inviable: ["evaluacion"],
-  cancelado: ["evaluacion"],
 };
-const REABRIR = { aprobado: ["evaluacion"], inviable: ["evaluacion"], cancelado: ["evaluacion"] };
-const DECISIONES = ["viable", "aprobado", "inviable", "cancelado"];
+const REABRIR = { aprobado: ["evaluacion"], inviable: ["evaluacion"], completado: ["finalizado"] };
+const DECISIONES = ["aprobado", "inviable"];
+/** Estados en que el evento está confirmado (ocupa el calendario de todos). */
+const CONFIRMADOS = ["aprobado", "en_proceso", "finalizado", "completado"];
+
+/** «E-012»: el código corto con el que se nombra y se busca un pedido. */
+function codigoCorto(numero) {
+  const n = String(numero || 0);
+  return "E-" + (n.length < 3 ? ("000" + n).slice(-3) : n);
+}
 
 /**
  * Error "de uso": algo que la persona tiene que corregir. Lleva una marca para
@@ -94,6 +96,10 @@ function texto(v, max) {
   return t;
 }
 
+function siNo(v) {
+  return v === true || v === "true" || v === "si";
+}
+
 /** "Club Atlético  San Martín (Catamarca)" → "club atletico san martin catamarca" */
 function claveDeNombre(nombre) {
   return texto(nombre)
@@ -109,6 +115,12 @@ function config(app) {
   const r = app.findFirstRecordByFilter("esp_config", "id != ''");
   let feriados = [];
   let sugerencias = {};
+  let necesidades = [];
+  try {
+    necesidades = JSON.parse(toString(r.get("necesidades")) || "[]") || [];
+  } catch (_) {
+    necesidades = [];
+  }
   try {
     feriados = JSON.parse(toString(r.get("feriados")) || "[]") || [];
   } catch (_) {
@@ -131,7 +143,32 @@ function config(app) {
     dias_entrega_antes: r.getInt("dias_entrega_antes"),
     feriados: Array.isArray(feriados) ? feriados.filter(A.esFecha) : [],
     sugerencias: sugerencias && typeof sugerencias === "object" ? sugerencias : {},
+    necesidades: Array.isArray(necesidades) ? necesidades.filter((n) => n && n.clave && n.nombre) : [],
+    condiciones: r.getString("condiciones"),
+    dias_aviso: r.getInt("dias_aviso"),
+    dias_seguro_antes: r.getInt("dias_seguro_antes"),
+    porcentaje_contra: r.getInt("porcentaje_contra"),
+    correo_avisos: r.getString("correo_avisos"),
+    resumen_semanal: r.getBool("resumen_semanal"),
   };
+}
+
+/** Un campo de lista guardado como texto estructurado. */
+function listaDe(r, campo) {
+  try {
+    const l = JSON.parse(toString(r.get(campo)) || "[]");
+    return Array.isArray(l) ? l.map((x) => String(x)) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function nombreDe(auth) {
+  try {
+    return auth.collection().name === "usuarios" ? auth.getString("nombre") : "Soporte";
+  } catch (_) {
+    return "";
+  }
 }
 
 /** Un registro de pedido como objeto simple, para la agenda. */
@@ -196,7 +233,7 @@ function ocupacionDelEspacio(app, espacioId, desde, hasta) {
   const pedidos = app
     .findRecordsByFilter(
       "esp_pedidos",
-      "espacio = {:e} && fecha_desde <= {:h} && fecha_hasta >= {:d} && estado != 'inviable' && estado != 'cancelado'",
+      "espacio = {:e} && fecha_desde <= {:h} && fecha_hasta >= {:d} && estado != 'inviable'",
       "fecha_desde",
       5000,
       0,
@@ -253,7 +290,7 @@ function rolTiene(rol, lista) {
  * Valida lo que llegó y devuelve los datos limpios. Lanza ErrorDeUso con el
  * motivo en castellano si algo no está bien.
  */
-function limpiarEntrada(app, cuerpo, esEquipo) {
+function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
   const c = cuerpo || {};
   const errores = [];
   const d = {
@@ -277,7 +314,11 @@ function limpiarEntrada(app, cuerpo, esEquipo) {
     armado_hora_inicio: texto(c.armado_hora_inicio, 5),
     armado_hora_fin: texto(c.armado_hora_fin, 5),
     asistentes: 0,
-    cobra_entrada: c.cobra_entrada === true || c.cobra_entrada === "true" || c.cobra_entrada === "si",
+    cobra_entrada: siNo(c.cobra_entrada),
+    valor_entrada: 0,
+    riesgo: siNo(c.riesgo),
+    requisitos_previos: texto(c.requisitos_previos, 500),
+    acepta_condiciones: siNo(c.acepta_condiciones),
     necesidades: [],
     necesidades_detalle: texto(c.necesidades_detalle, 500),
     pedido_por: esEquipo ? texto(c.pedido_por, 120) : "",
@@ -307,6 +348,8 @@ function limpiarEntrada(app, cuerpo, esEquipo) {
   if (digitos.length < 7) errores.push("Falta un teléfono de contacto (con código de área).");
   if (d.solicitante_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.solicitante_email))
     errores.push("El correo no parece válido.");
+  if (!d.solicitante_email && !esEquipo) errores.push("Falta el correo: ahí te vamos a ir contando cómo va el pedido.");
+  if (!d.acepta_condiciones && !esEquipo) errores.push("Falta aceptar las condiciones de uso.");
   if (d.titulo.length < 2) errores.push("Falta el nombre del evento.");
   if (!rolTiene(d.tipo_evento, TIPOS_EVENTO)) errores.push("Elegí el tipo de evento.");
 
@@ -317,11 +360,13 @@ function limpiarEntrada(app, cuerpo, esEquipo) {
     errores.push("La cantidad de personas tiene que ser un número entero.");
   } else d.asistentes = n;
 
-  const nec = Array.isArray(c.necesidades) ? c.necesidades : [];
-  for (let i = 0; i < nec.length; i++) {
-    const v = String(nec[i]);
-    if (rolTiene(v, NECESIDADES) && d.necesidades.indexOf(v) < 0) d.necesidades.push(v);
+  if (d.cobra_entrada && c.valor_entrada !== undefined && c.valor_entrada !== null && c.valor_entrada !== "") {
+    const v = Number(c.valor_entrada);
+    if (!isFinite(v) || v < 0 || v > 100000000) errores.push("El valor de la entrada tiene que ser un número.");
+    else d.valor_entrada = v;
   }
+
+  d.necesidades = necesidadesValidas(c.necesidades, cfg, []);
 
   const horario = A.validarHorario(d);
   for (let i = 0; i < horario.length; i++) errores.push(horario[i]);
@@ -345,6 +390,25 @@ function limpiarEntrada(app, cuerpo, esEquipo) {
 
   if (errores.length) throw new ErrorDeUso(errores.join(" "));
   return { datos: d, espacio: espacio };
+}
+
+/** Deja solo lo que existe en la lista que editó la dirección (o lo que el pedido ya tenía). */
+function necesidadesValidas(lista, cfg, yaTenia) {
+  const claves = {};
+  for (let i = 0; i < cfg.necesidades.length; i++) claves[cfg.necesidades[i].clave] = 1;
+  for (let i = 0; i < yaTenia.length; i++) claves[yaTenia[i]] = 1;
+  const salida = [];
+  const l = Array.isArray(lista) ? lista : [];
+  for (let i = 0; i < l.length; i++) {
+    const v = String(l[i]);
+    if (claves[v] && salida.indexOf(v) < 0) salida.push(v);
+  }
+  return salida;
+}
+
+function nombreNecesidad(cfg, clave) {
+  for (let i = 0; i < cfg.necesidades.length; i++) if (cfg.necesidades[i].clave === clave) return cfg.necesidades[i].nombre;
+  return clave;
 }
 
 /** Busca la institución por nombre (sin importar tildes ni mayúsculas) o la crea. */
@@ -385,10 +449,10 @@ function institucionPara(app, d) {
  * `quien` es el usuario del equipo que lo carga, o null si vino del formulario.
  */
 function crearPedido(app, cuerpo, quien) {
-  const esEquipo = !!quien && rolTiene(rolDe(quien), ROLES_GESTION);
-  const limpio = limpiarEntrada(app, cuerpo, esEquipo);
-  const d = limpio.datos;
+  const esEquipo = !!quien && rolTiene(rolDe(quien), ROLES_CARGA);
   const cfg = config(app);
+  const limpio = limpiarEntrada(app, cuerpo, esEquipo, cfg);
+  const d = limpio.datos;
   const disp = disponibilidad(app, d.espacio, d);
 
   if (!esEquipo && disp.estado === "bloqueada") {
@@ -409,7 +473,8 @@ function crearPedido(app, cuerpo, quien) {
       "solicitante_nombre", "solicitante_telefono", "solicitante_email", "solicitante_cargo",
       "titulo", "tipo_evento", "descripcion", "espacio", "fecha_desde", "fecha_hasta",
       "hora_inicio", "hora_fin", "armado", "armado_fecha", "armado_hora_inicio", "armado_hora_fin",
-      "asistentes", "cobra_entrada", "necesidades", "necesidades_detalle", "pedido_por",
+      "asistentes", "cobra_entrada", "valor_entrada", "riesgo", "requisitos_previos", "acepta_condiciones",
+      "necesidades", "necesidades_detalle", "pedido_por",
     ];
     for (let i = 0; i < campos.length; i++) r.set(campos[i], d[campos[i]]);
     r.set("origen", esEquipo ? "carga_manual" : "formulario");
@@ -420,6 +485,8 @@ function crearPedido(app, cuerpo, quien) {
     r.set("responder_antes", A.sumarDiasHabiles(hoy, cfg.dias_habiles_respuesta, cfg.feriados));
     r.set("dias_al_entrar", A.diasEntre(hoy, d.fecha_desde));
     r.set("talleres_avisados", []);
+    r.set("contra_items", []);
+    r.set("seguro_vence", plazoAntes(d.fecha_desde, cfg.dias_seguro_antes, hoy));
     // Sugerencia de contraprestación según el tipo de institución (se puede cambiar).
     const sug = cfg.sugerencias[inst.getString("tipo")];
     if (sug) r.set("contra_detalle", texto(sug, 1000));
@@ -431,10 +498,60 @@ function crearPedido(app, cuerpo, quien) {
 
 /* ───────── Cambios sobre un pedido ───────── */
 
+/** La fecha que cae `dias` antes del evento, sin quedar en el pasado. */
+function plazoAntes(fechaEvento, dias, hoy) {
+  const f = A.sumarDias(fechaEvento, -dias);
+  return f < hoy ? hoy : f;
+}
+
+/** En qué estado tiene que estar un pedido confirmado según la hora que es. */
+function estadoPorFecha(p, ahora) {
+  if (ahora < p.fecha_desde + " " + p.hora_inicio) return "aprobado";
+  if (ahora < p.fecha_hasta + " " + p.hora_fin) return "en_proceso";
+  return "finalizado";
+}
+
+/** Lo que se pide a cambio, elegido de las necesidades: lista limpia. */
+function itemsLimpios(v) {
+  // Un campo estructurado llega como texto en bytes: siempre se lee así.
+  let l = [];
+  try {
+    l = JSON.parse(toString(v) || "[]");
+  } catch (_) {
+    l = [];
+  }
+  if (!Array.isArray(l)) return [];
+  const salida = [];
+  for (let i = 0; i < l.length && salida.length < 40; i++) {
+    const x = l[i] || {};
+    const nombre = texto(x.nombre, 150);
+    if (nombre.length < 2) continue;
+    let cantidad = Math.floor(Number(x.cantidad) || 1);
+    if (cantidad < 1) cantidad = 1;
+    if (cantidad > 100000) cantidad = 100000;
+    const valor = Number(x.valor);
+    salida.push({
+      necesidad: texto(x.necesidad, 40),
+      sede: texto(x.sede, 40),
+      nombre: nombre,
+      cantidad: cantidad,
+      valor: isFinite(valor) && valor > 0 ? valor : 0,
+      inventariable: !!x.inventariable,
+      codigo: texto(x.codigo, 60),
+    });
+  }
+  return salida;
+}
+
+/** ¿Está dicho qué se pide a cambio (o que no se pide nada)? */
+function contraDefinida(r) {
+  return r.getBool("contra_exenta") || texto(r.getString("contra_detalle")).length >= 3 || itemsLimpios(r.get("contra_items")).length > 0;
+}
+
 const PROTEGIDOS = [
   "numero", "codigo", "origen", "cargado_por", "responder_antes", "dias_al_entrar",
   "estado_desde", "avisado_en", "avisado_por", "convenio_firmado_en", "contra_entregada_en",
-  "institucion_nombre",
+  "institucion_nombre", "seguro_presentado_en", "devolucion_en", "devolucion_por", "acepta_condiciones", "nota",
 ];
 
 /**
@@ -456,7 +573,7 @@ function antesDeGuardar(app, r, quien, cuerpo) {
   //    firmó / se entregó" se pueden corregir solo si vienen explícitas).
   for (let i = 0; i < PROTEGIDOS.length; i++) {
     const campo = PROTEGIDOS[i];
-    if ((campo === "convenio_firmado_en" || campo === "contra_entregada_en") && tocado(campo)) continue;
+    if ((campo === "convenio_firmado_en" || campo === "contra_entregada_en" || campo === "seguro_presentado_en") && tocado(campo)) continue;
     r.set(campo, antes.get(campo));
   }
 
@@ -504,61 +621,55 @@ function antesDeGuardar(app, r, quien, cuerpo) {
       errores.push("Para no pedir contraprestación, indicá quién lo decidió o lo pidió.");
   }
 
-  // 5) Convenio y entrega: las fechas se completan solas.
-  if (r.getBool("convenio_firmado") && !antes.getBool("convenio_firmado") && !A.esFecha(r.getString("convenio_firmado_en")))
-    r.set("convenio_firmado_en", hoy);
-  if (!r.getBool("convenio_firmado")) r.set("convenio_firmado_en", "");
-  if (r.getBool("contra_entregada") && !antes.getBool("contra_entregada") && !A.esFecha(r.getString("contra_entregada_en")))
-    r.set("contra_entregada_en", hoy);
-  if (!r.getBool("contra_entregada")) r.set("contra_entregada_en", "");
+  // 5) Lo que pidieron y lo que se les pide: siempre listas limpias.
+  if (tocado("necesidades")) {
+    r.set("necesidades", necesidadesValidas(listaDe(r, "necesidades"), cfg, listaDe(antes, "necesidades")));
+  }
+  r.set("contra_items", itemsLimpios(r.get("contra_items")));
+  if (!r.getBool("cobra_entrada")) r.set("valor_entrada", 0);
 
-  // 6) Estado.
+  // 6) Comodato, seguro, entrega y devolución: las fechas se completan solas.
+  const marca = (campo, campoFecha) => {
+    if (r.getBool(campo) && !antes.getBool(campo) && !A.esFecha(r.getString(campoFecha))) r.set(campoFecha, hoy);
+    if (!r.getBool(campo)) r.set(campoFecha, "");
+  };
+  marca("convenio_firmado", "convenio_firmado_en");
+  marca("seguro_presentado", "seguro_presentado_en");
+  marca("contra_entregada", "contra_entregada_en");
+  if (r.getBool("contra_entregada") && !antes.getBool("contra_entregada") && !contraDefinida(r))
+    errores.push("Primero anotá qué se le pidió a cambio.");
+  if (r.getString("devolucion") !== antes.getString("devolucion")) {
+    if (r.getString("devolucion")) {
+      if (r.getString("fecha_desde") > hoy) errores.push("El evento todavía no fue: no se puede anotar cómo quedó el espacio.");
+      r.set("devolucion_en", hoy);
+      r.set("devolucion_por", quien && rolDe(quien) ? nombreDe(quien) : "");
+    } else {
+      r.set("devolucion_en", "");
+      r.set("devolucion_por", "");
+    }
+  }
+  if (r.getString("devolucion") !== "con_danos") r.set("danos_resueltos", false);
+  if (r.getString("devolucion") === "con_danos" && texto(r.getString("devolucion_detalle")).length < 3)
+    errores.push("Contá qué daños hubo.");
+
+  // 7) Estado.
   const de = antes.getString("estado");
-  const a = r.getString("estado");
+  let a = r.getString("estado");
   let cambioEstado = false;
   if (a !== de) {
     cambioEstado = true;
     const posibles = PASOS[de] || [];
     if (posibles.indexOf(a) < 0) {
-      errores.push(`No se puede pasar de «${NOMBRE_ESTADO[de]}» a «${NOMBRE_ESTADO[a] || a}».`);
+      errores.push(`No se puede pasar de «${NOMBRE_ESTADO[de] || de}» a «${NOMBRE_ESTADO[a] || a}».`);
     } else if (REABRIR[de] && REABRIR[de].indexOf(a) >= 0 && !rolTiene(rol, ROLES_DIRECCION)) {
       errores.push("Reabrir un pedido que ya estaba cerrado lo puede hacer solo la dirección.");
     }
 
-    if (a === "inviable" || a === "cancelado") {
-      if (texto(r.getString("motivo")).length < 3) errores.push("Escribí el motivo: es lo que se le va a contar a la institución.");
-    }
-
-    if (a === "viable") {
-      if (!r.getBool("contra_exenta") && texto(r.getString("contra_detalle")).length < 3)
-        errores.push("Para marcarlo viable, escribí qué contraprestación se pide (o marcá que no se pide, con el motivo).");
-      if (!r.getBool("contra_exenta")) {
-        if (!A.esFecha(r.getString("convenio_vence"))) {
-          let vence = A.sumarDias(hoy, cfg.dias_firma_convenio);
-          const tope = A.sumarDias(r.getString("fecha_desde"), -1);
-          if (vence > tope) vence = tope < hoy ? hoy : tope;
-          r.set("convenio_vence", vence);
-        }
-        if (!A.esFecha(r.getString("contra_entrega_vence"))) {
-          let entrega = A.sumarDias(r.getString("fecha_desde"), -cfg.dias_entrega_antes);
-          if (entrega < hoy) entrega = hoy;
-          r.set("contra_entrega_vence", entrega);
-        }
-      }
-    }
+    if (a === "inviable") {
+      if (texto(r.getString("motivo")).length < 3) errores.push("Escribí el motivo: queda solo para el equipo.");
+    } else r.set("se_bajo", false);
 
     if (a === "aprobado") {
-      if (!r.getBool("contra_exenta") && !r.getBool("convenio_firmado")) {
-        errores.push("Para aprobarlo falta que la institución firme el convenio (o marcar que no se pide contraprestación, con el motivo).");
-      }
-      if (!r.getBool("contra_exenta") && !A.esFecha(r.getString("contra_entrega_vence"))) {
-        let entrega = A.sumarDias(r.getString("fecha_desde"), -cfg.dias_entrega_antes);
-        if (entrega < hoy) entrega = hoy;
-        r.set("contra_entrega_vence", entrega);
-      }
-    }
-
-    if (a === "viable" || a === "aprobado") {
       const disp = disponibilidad(app, r.getString("espacio"), Object.assign(pedidoPlano(r), { id: r.id }));
       const frenan = A.choquesQueFrenan(disp.conflictos);
       if (frenan.length && texto(r.getString("conflicto_motivo")).length < 3) {
@@ -570,6 +681,24 @@ function antesDeGuardar(app, r, quien, cuerpo) {
           `Se pisa con: ${lista}. Si igual va, escribí el motivo en «Por qué va igual» (queda en el historial).`
         );
       }
+      const evento = r.getString("fecha_desde");
+      if (!A.esFecha(r.getString("convenio_vence"))) {
+        let vence = A.sumarDias(hoy, cfg.dias_firma_convenio);
+        const tope = A.sumarDias(evento, -1);
+        if (vence > tope) vence = tope < hoy ? hoy : tope;
+        r.set("convenio_vence", vence);
+      }
+      if (!A.esFecha(r.getString("contra_entrega_vence")))
+        r.set("contra_entrega_vence", plazoAntes(evento, cfg.dias_entrega_antes, hoy));
+      if (!A.esFecha(r.getString("seguro_vence"))) r.set("seguro_vence", plazoAntes(evento, cfg.dias_seguro_antes, hoy));
+    }
+
+    if (a === "completado") {
+      if (!r.getBool("contra_exenta") && !r.getBool("contra_entregada"))
+        errores.push("Para completarlo falta marcar que entregaron la contraprestación (o que no se pide, con el motivo).");
+      if (!r.getString("devolucion")) errores.push("Para completarlo falta anotar cómo devolvieron el espacio.");
+      if (r.getString("devolucion") === "con_danos" && !r.getBool("danos_resueltos"))
+        errores.push("Para completarlo falta marcar que los daños quedaron resueltos.");
     }
 
     if (DECISIONES.indexOf(a) >= 0) {
@@ -580,9 +709,30 @@ function antesDeGuardar(app, r, quien, cuerpo) {
     r.set("estado_desde", new DateTime());
   }
 
-  // 7) Aviso a la institución.
+  // Si cambian las fechas de algo ya confirmado, los plazos que no se tocaron
+  // a mano acompañan, y el estado se vuelve a calcular.
+  if (cambioAgenda && !errores.length) {
+    const evento = r.getString("fecha_desde");
+    const acompaña = (campo, dias) => {
+      const viejo = antes.getString(campo);
+      if (!A.esFecha(viejo) || tocado(campo)) return;
+      if (viejo === A.sumarDias(antes.getString("fecha_desde"), -dias)) r.set(campo, plazoAntes(evento, dias, hoy));
+    };
+    acompaña("seguro_vence", cfg.dias_seguro_antes);
+    acompaña("contra_entrega_vence", cfg.dias_entrega_antes);
+  }
+  if (["aprobado", "en_proceso", "finalizado"].indexOf(a) >= 0 && (cambioEstado || cambioAgenda) && !errores.length) {
+    const real = estadoPorFecha(pedidoPlano(r), A.ahora());
+    if (real !== a) {
+      // Recién aprobado algo que ya pasó, o corrido de fecha.
+      r.set("estado", real);
+      if (!cambioEstado) r.set("estado_desde", new DateTime());
+    }
+  }
+
+  // 8) Aviso a la institución.
   if (r.getBool("avisado") && !antes.getBool("avisado") && !cambioEstado) {
-    if (DECISIONES.indexOf(a) < 0) errores.push("Todavía no hay una respuesta para avisar.");
+    if (a === "pendiente" || a === "evaluacion") errores.push("Todavía no hay una respuesta para avisar.");
     r.set("avisado_en", new DateTime());
     if (quien && rolDe(quien)) r.set("avisado_por", quien.id);
   }
@@ -591,7 +741,7 @@ function antesDeGuardar(app, r, quien, cuerpo) {
     r.set("avisado_por", "");
   }
 
-  // 8) Talleres avisados: solo una lista de códigos.
+  // 9) Talleres avisados: solo una lista de códigos.
   let talleres = [];
   try {
     talleres = JSON.parse(toString(r.get("talleres_avisados")) || "[]");
@@ -602,14 +752,16 @@ function antesDeGuardar(app, r, quien, cuerpo) {
   r.set("talleres_avisados", talleres.filter((x) => typeof x === "string").slice(0, 200));
 
   if (errores.length) throw new ErrorDeUso(errores.join(" "));
-  return { de: de, a: a, cambioEstado: cambioEstado };
+  return { de: de, a: a, cambioEstado: cambioEstado, entrego: r.getBool("contra_entregada") !== antes.getBool("contra_entregada") };
 }
 
 /** Al aprobar: arma las tareas de preparación a partir de lo que pidieron. */
 function crearTareas(app, r) {
   const ya = app.findRecordsByFilter("esp_tareas", "pedido = {:p}", "", 1, 0, { p: r.id });
   if (ya.length) return 0;
-  const nec = r.getStringSlice("necesidades");
+  const nec = listaDe(r, "necesidades");
+  const cfg = config(app);
+  const cod = codigoCorto(r.getInt("numero"));
   const col = app.findCollectionByNameOrId("esp_tareas");
   const dia = r.getBool("armado") && A.esFecha(r.getString("armado_fecha")) ? r.getString("armado_fecha") : r.getString("fecha_desde");
   let vence = A.sumarDias(dia, -1);
@@ -620,8 +772,8 @@ function crearTareas(app, r) {
   if (lista.indexOf("limpieza") < 0) lista.push("limpieza");
   for (let i = 0; i < lista.length; i++) {
     const t = new Record(col);
-    let titulo = `${NOMBRE_NECESIDAD[lista[i]] || lista[i]} — pedido N° ${r.getInt("numero")}`;
-    if (lista[i] === "otro" && detalle) titulo = `${detalle} — pedido N° ${r.getInt("numero")}`;
+    let titulo = `${nombreNecesidad(cfg, lista[i])} (${cod})`;
+    if (lista[i] === "otro" && detalle) titulo = `${detalle} (${cod})`;
     t.set("pedido", r.id);
     t.set("titulo", titulo.slice(0, 200));
     t.set("estado", "por_hacer");
@@ -635,18 +787,38 @@ function crearTareas(app, r) {
 
 /* ───────── Lo que ve la institución con su enlace ───────── */
 
+/**
+ * Nunca se escribe un «no» ni qué se pide a cambio: las malas noticias se
+ * dan por teléfono y la contraprestación se conversa al firmar.
+ */
 function estadoPublico(r) {
   const e = r.getString("estado");
-  if (e === "pendiente") return { clave: "recibido", texto: "Recibido. Todavía no lo empezamos a evaluar." };
-  if (e === "evaluacion") return { clave: "evaluacion", texto: "En evaluación." };
-  if (e === "viable") {
+  if (e === "pendiente") return { clave: "recibido", texto: "Lo recibimos." };
+  if (e === "evaluacion") return { clave: "evaluacion", texto: "Lo estamos evaluando." };
+  if (e === "aprobado") {
     return r.getBool("convenio_firmado")
-      ? { clave: "viable", texto: "Viable. El convenio está firmado; falta la confirmación final." }
-      : { clave: "viable", texto: "Viable. Para confirmarlo falta firmar el convenio." };
+      ? { clave: "aprobado", texto: "Está aprobado y el comodato está firmado." }
+      : { clave: "aprobado", texto: "Está aprobado. Falta firmar el comodato." };
   }
-  if (e === "aprobado") return { clave: "aprobado", texto: "Aprobado." };
-  if (e === "inviable") return { clave: "inviable", texto: "No se puede realizar en esa fecha." };
-  return { clave: "cancelado", texto: "Cancelado." };
+  if (e === "en_proceso") return { clave: "en_proceso", texto: "El evento está en curso." };
+  if (e === "finalizado") return { clave: "finalizado", texto: "El evento ya se hizo." };
+  if (e === "completado") return { clave: "completado", texto: "Todo cumplido. ¡Gracias!" };
+  return {
+    clave: "telefono",
+    texto: r.getBool("avisado")
+      ? "Ya hablamos con vos por este pedido. Si te quedó alguna duda, comunicate con nosotros."
+      : "Te vamos a llamar por teléfono para conversar sobre este pedido.",
+  };
+}
+
+function lugarDe(app, espacioId) {
+  try {
+    const esp = app.findRecordById("esp_espacios", espacioId);
+    const s = app.findRecordById("esp_sedes", esp.getString("sede"));
+    return { espacio: esp.getString("nombre"), sede: s.getString("nombre"), direccion: s.getString("direccion"), sede_id: s.id };
+  } catch (_) {
+    return { espacio: "", sede: "", direccion: "", sede_id: "" };
+  }
 }
 
 function seguimiento(app, codigo) {
@@ -659,23 +831,16 @@ function seguimiento(app, codigo) {
     return null;
   }
   const cfg = config(app);
-  let espacio = "";
-  let sede = "";
-  try {
-    const esp = app.findRecordById("esp_espacios", r.getString("espacio"));
-    espacio = esp.getString("nombre");
-    sede = app.findRecordById("esp_sedes", esp.getString("sede")).getString("nombre");
-  } catch (_) {
-    /* sin datos del espacio */
-  }
+  const l = lugarDe(app, r.getString("espacio"));
   const est = estadoPublico(r);
   const e = r.getString("estado");
   const res = {
-    numero: r.getInt("numero"),
+    codigo: codigoCorto(r.getInt("numero")),
     titulo: r.getString("titulo"),
     institucion: r.getString("institucion_nombre"),
-    espacio: espacio,
-    sede: sede,
+    espacio: l.espacio,
+    sede: l.sede,
+    direccion: l.direccion,
     fecha_desde: r.getString("fecha_desde"),
     fecha_hasta: r.getString("fecha_hasta"),
     hora_inicio: r.getString("hora_inicio"),
@@ -687,19 +852,55 @@ function seguimiento(app, codigo) {
     contacto_telefono: cfg.contacto_telefono,
     contacto_email: cfg.contacto_email,
   };
-  if (e === "viable" || e === "aprobado") {
-    if (r.getBool("contra_exenta")) res.contraprestacion = "";
-    else {
-      res.contraprestacion = r.getString("contra_detalle");
-      res.convenio_firmado = r.getBool("convenio_firmado");
-      res.convenio_vence = r.getBool("convenio_firmado") ? "" : r.getString("convenio_vence");
-      res.lugar_convenio = cfg.lugar_convenio;
-      res.entrega_vence = r.getBool("contra_entregada") ? "" : r.getString("contra_entrega_vence");
-    }
+  if (e === "aprobado") {
+    res.falta = [];
+    if (!r.getBool("convenio_firmado"))
+      res.falta.push({ que: "Firmar el comodato", hasta: r.getString("convenio_vence"), donde: cfg.lugar_convenio });
+    if (!r.getBool("seguro_presentado")) res.falta.push({ que: "Presentar el seguro", hasta: r.getString("seguro_vence"), donde: "" });
+    if (!r.getBool("contra_exenta") && !r.getBool("contra_entregada"))
+      res.falta.push({ que: "Cumplir la contraprestación acordada", hasta: r.getString("contra_entrega_vence"), donde: "" });
   }
-  if (e === "inviable" || e === "cancelado") {
-    res.motivo = r.getString("motivo");
-    res.alternativa = r.getString("alternativa");
+  return res;
+}
+
+/* ───────── Antecedentes: ¿quien pide debe algo de antes? ───────── */
+
+/**
+ * Otros pedidos de la misma institución, el mismo teléfono o el mismo correo
+ * con algo sin cumplir. Se muestra al evaluar un pedido nuevo.
+ */
+function antecedentes(app, q) {
+  const tel = String(q.telefono || "").replace(/\D/g, "").slice(-10);
+  const mail = texto(q.email, 150).toLowerCase();
+  const inst = texto(q.institucion, 40);
+  const hoy = A.hoy();
+  const peds = app.findRecordsByFilter("esp_pedidos", "estado != 'pendiente' && estado != 'evaluacion'", "-fecha_desde", 5000, 0);
+  const res = { cumplidos: 0, deudas: [] };
+  for (let i = 0; i < peds.length; i++) {
+    const r = peds[i];
+    if (r.id === q.id) continue;
+    const suTel = r.getString("solicitante_telefono").replace(/\D/g, "").slice(-10);
+    const mismo =
+      (inst && r.getString("institucion") === inst) ||
+      (tel.length >= 7 && suTel === tel) ||
+      (mail && r.getString("solicitante_email").toLowerCase() === mail);
+    if (!mismo) continue;
+    const e = r.getString("estado");
+    if (e === "completado") {
+      res.cumplidos++;
+      continue;
+    }
+    if (e === "inviable") continue;
+    const debe = [];
+    const vencida = A.esFecha(r.getString("contra_entrega_vence")) && r.getString("contra_entrega_vence") < hoy;
+    if (!r.getBool("contra_exenta") && !r.getBool("contra_entregada") && (e === "finalizado" || vencida)) debe.push("la contraprestación");
+    if (r.getString("devolucion") === "con_danos" && !r.getBool("danos_resueltos")) debe.push("los daños del espacio");
+    if (debe.length) {
+      res.deudas.push({
+        id: r.id, codigo: codigoCorto(r.getInt("numero")), titulo: r.getString("titulo"),
+        institucion: r.getString("institucion_nombre"), fecha: r.getString("fecha_desde"), debe: debe.join(" y "),
+      });
+    }
   }
   return res;
 }
@@ -726,18 +927,17 @@ function agenda(app, quien, desde, hasta, sedeId, espacioId) {
     params.s = sedeId;
   }
   const espacios = app.findRecordsByFilter("esp_espacios", filtroEsp, "orden,nombre", 500, 0, params);
-  const ids = {};
   const items = [];
-  for (let i = 0; i < espacios.length; i++) ids[espacios[i].id] = espacios[i];
-  const veTodo = rolTiene(rol, ROLES_LECTURA);
+  const veTodo = rolTiene(rol, ROLES_LECTURA) || rol === "mesa";
 
   for (let i = 0; i < espacios.length; i++) {
     const esp = espacios[i];
-    const responsableAca = esp.getStringSlice("responsables").indexOf(quien.id) >= 0;
     const occ = ocupacionDelEspacio(app, esp.id, desde, hasta);
     for (let j = 0; j < occ.pedidos.length; j++) {
       const p = occ.pedidos[j];
-      if (!veTodo && !(responsableAca && p.estado === "aprobado")) continue;
+      // Lo confirmado lo ven todos; lo que falta decidir, solo el equipo.
+      const confirmado = CONFIRMADOS.indexOf(p.estado) >= 0;
+      if (!confirmado && !veTodo) continue;
       const ocs = A.ocupacionesDePedido(p);
       for (let k = 0; k < ocs.length; k++) {
         if (ocs[k].fecha < desde || ocs[k].fecha > hasta) continue;
@@ -789,12 +989,22 @@ function agenda(app, quien, desde, hasta, sedeId, espacioId) {
 module.exports = {
   ErrorDeUso,
   ROLES_GESTION,
+  ROLES_CARGA,
   ROLES_DIRECCION,
   ROLES_LECTURA,
   TIPOS_INSTITUCION,
   TIPOS_EVENTO,
-  NECESIDADES,
   NOMBRE_ESTADO,
+  PASOS,
+  CONFIRMADOS,
+  codigoCorto,
+  estadoPorFecha,
+  itemsLimpios,
+  listaDe,
+  nombreDe,
+  nombreNecesidad,
+  lugarDe,
+  antecedentes,
   rolDe,
   relanzar,
   rolTiene,
@@ -803,6 +1013,7 @@ module.exports = {
   config,
   pedidoPlano,
   disponibilidad,
+  disponibilidadCruda: ocupacionDelEspacio,
   limpiarEntrada,
   crearPedido,
   antesDeGuardar,

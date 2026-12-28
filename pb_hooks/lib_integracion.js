@@ -9,18 +9,20 @@
  *    fecha (para ir sincronizando de a poco).
  */
 
-const VERSION = "1.0.0";
-const ESQUEMA = 1;
+const VERSION = "2.0.0";
+const ESQUEMA = 2;
 
 const TABLAS = [
   { nombre: "usuarios", que: "Personas que usan la plataforma (sin contraseñas)." },
   { nombre: "esp_sedes", que: "Polideportivos, predios y edificios." },
   { nombre: "esp_espacios", que: "Canchas, salones y demás lugares que se prestan." },
-  { nombre: "esp_actividades", que: "Usos fijos semanales (talleres, escuelas deportivas)." },
+  { nombre: "esp_actividades", que: "Usos fijos semanales (talleres, escuelas deportivas, institutos)." },
   { nombre: "esp_bloqueos", que: "Fechas reservadas por la Secretaría." },
   { nombre: "esp_instituciones", que: "Quiénes piden los espacios." },
   { nombre: "esp_pedidos", que: "Pedidos de uso de un espacio y su recorrido." },
   { nombre: "esp_tareas", que: "Preparación de cada evento aprobado." },
+  { nombre: "esp_necesidades", que: "Lo que le hace falta a cada sede." },
+  { nombre: "esp_recibidos", que: "Lo que ya trajeron como contraprestación." },
   { nombre: "esp_config", que: "Parámetros (plazos, feriados, contacto)." },
   { nombre: "esp_eventos", que: "Bandeja de salida: una línea por cada cosa que pasa." },
 ];

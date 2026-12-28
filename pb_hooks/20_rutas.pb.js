@@ -11,6 +11,13 @@
  *   GET  /api/espacios/info                    qué es esta plataforma (para integrarla)
  *
  * Con sesión:
+ *   GET  /api/espacios/sistema                 ¿está configurado el correo automático?
+ *   GET  /api/espacios/pedidos/{id}/ayuda      mensaje listo, antecedentes y correos de un pedido
+ *   POST /api/espacios/pedidos/{id}/nota       adjuntar la nota escaneada o la foto
+ *   POST /api/espacios/pedidos/{id}/devolucion cómo quedó el espacio (también el responsable)
+ *   POST /api/espacios/antecedentes            ¿quien pide debe algo de antes?
+ *   GET  /api/espacios/semana?desde            resumen de la semana por sede
+ *   POST /api/espacios/correo-prueba           mandarse un correo de prueba (dirección)
  *   GET  /api/espacios/agenda?desde&hasta[&sede|&espacio]   calendario
  *   GET  /api/espacios/exportar[?desde=fecha]               todo en JSON (admin, dirección, integración)
  *
@@ -28,6 +35,14 @@ routerAdd("GET", "/api/espacios/publico", (e) => {
     .findRecordsByFilter("esp_espacios", "activo = true && en_formulario = true", "orden,nombre", 1000, 0)
     .filter((x) => activas[x.getString("sede")]);
   const usadas = {};
+  // Un espacio cerrado hoy por varios días se muestra con la fecha en que vuelve.
+  const hoy = require(`${__hooks}/lib_agenda.js`).hoy();
+  const cerrados = {};
+  e.app.findRecordsByFilter("esp_bloqueos", "desde <= {:h} && hasta >= {:h} && hora_inicio = ''", "", 500, 0, { h: hoy }).forEach((b) => {
+    b.getStringSlice("espacios").forEach((id) => {
+      if (!cerrados[id] || cerrados[id] < b.getString("hasta")) cerrados[id] = b.getString("hasta");
+    });
+  });
   for (let i = 0; i < espacios.length; i++) usadas[espacios[i].getString("sede")] = true;
   return e.json(200, {
     organismo: cfg.organismo,
@@ -35,6 +50,8 @@ routerAdd("GET", "/api/espacios/publico", (e) => {
     dias_habiles_respuesta: cfg.dias_habiles_respuesta,
     contacto_telefono: cfg.contacto_telefono,
     contacto_email: cfg.contacto_email,
+    condiciones: cfg.condiciones,
+    necesidades: cfg.necesidades.filter((n) => n.activa !== false).map((n) => ({ clave: n.clave, nombre: n.nombre })),
     hoy: require(`${__hooks}/lib_agenda.js`).hoy(),
     sedes: sedes.filter((s) => usadas[s.id]).map((s) => ({
       id: s.id, nombre: s.getString("nombre"), direccion: s.getString("direccion"),
@@ -46,6 +63,7 @@ routerAdd("GET", "/api/espacios/publico", (e) => {
       tipo: x.getString("tipo"),
       capacidad: x.getInt("capacidad"),
       caracteristicas: x.getStringSlice("caracteristicas"),
+      cerrado_hasta: cerrados[x.id] || "",
     })),
   });
 });
@@ -54,7 +72,7 @@ routerAdd("POST", "/api/espacios/disponibilidad", (e) => {
   const P = require(`${__hooks}/lib_pedidos.js`);
   const A = require(`${__hooks}/lib_agenda.js`);
   const b = e.requestInfo().body || {};
-  const gestion = P.rolTiene(P.rolDe(e.auth), P.ROLES_GESTION);
+  const gestion = P.rolTiene(P.rolDe(e.auth), P.ROLES_CARGA.concat(["autoridad"]));
   const s = {
     id: gestion ? P.texto(b.id, 40) : "",
     espacio: P.texto(b.espacio, 40),
@@ -133,7 +151,7 @@ routerAdd("POST", "/api/espacios/pedidos", (e) => {
   const b = e.requestInfo().body || {};
   // Campo trampa: invisible para las personas; los robots lo llenan.
   if (P.texto(b.sitio_web)) throw new BadRequestError("No se pudo mandar el pedido.");
-  const quien = P.rolTiene(P.rolDe(e.auth), P.ROLES_GESTION) ? e.auth : null;
+  const quien = P.rolTiene(P.rolDe(e.auth), P.ROLES_CARGA) ? e.auth : null;
   let res = null;
   try {
     res = P.crearPedido(e.app, b, quien);
@@ -148,9 +166,19 @@ routerAdd("POST", "/api/espacios/pedidos", (e) => {
   } catch (err) {
     console.log("[historial] no se pudo anotar un pedido nuevo — " + err);
   }
+  const C = require(`${__hooks}/lib_correos.js`);
+  let correo = null;
+  try {
+    correo = C.avisarInstitucion(e.app, r);
+    if (!quien) C.avisarEquipo(e.app, r);
+  } catch (err) {
+    console.log("[correo] no se pudo preparar el aviso — " + err);
+  }
   const faltan = A.diasEntre(A.hoy(), r.getString("fecha_desde"));
   const salida = {
     numero: r.getInt("numero"),
+    codigo_corto: P.codigoCorto(r.getInt("numero")),
+    correo: !!correo,
     codigo: r.getString("codigo"),
     responder_antes: r.getString("responder_antes"),
     disponibilidad: res.disponibilidad.estado,
@@ -167,6 +195,149 @@ routerAdd("GET", "/api/espacios/seguimiento/{codigo}", (e) => {
   if (!s) throw new NotFoundError("No encontramos ese pedido. Revisá el enlace.");
   return e.json(200, s);
 });
+
+routerAdd("GET", "/api/espacios/sistema", (e) => {
+  const C = require(`${__hooks}/lib_correos.js`);
+  const s = e.app.settings();
+  return e.json(200, { correo: C.activo(e.app), remitente: C.activo(e.app) ? s.meta.senderAddress : "" });
+}, $apis.requireAuth("usuarios", "_superusers"));
+
+routerAdd("GET", "/api/espacios/pedidos/{id}/ayuda", (e) => {
+  const P = require(`${__hooks}/lib_pedidos.js`);
+  const C = require(`${__hooks}/lib_correos.js`);
+  const M = require(`${__hooks}/lib_mensajes.js`);
+  const rol = P.rolDe(e.auth);
+  if (!P.rolTiene(rol, P.ROLES_LECTURA.concat(["mesa"]))) throw new ForbiddenError("Tu usuario no puede ver este pedido.");
+  let r = null;
+  try {
+    r = e.app.findRecordById("esp_pedidos", e.request.pathValue("id"));
+  } catch (_) {
+    throw new NotFoundError("Ese pedido no existe.");
+  }
+  const cfg = P.config(e.app);
+  const datos = C.datosDePedido(r);
+  const ctx = C.contexto(e.app, r, cfg);
+  const recordar = {};
+  if (r.getString("estado") === "aprobado" || r.getString("estado") === "en_proceso" || r.getString("estado") === "finalizado") {
+    if (!r.getBool("convenio_firmado")) recordar.convenio = M.recordatorio(datos, ctx, "convenio");
+    if (!r.getBool("seguro_presentado") && r.getString("estado") === "aprobado") recordar.seguro = M.recordatorio(datos, ctx, "seguro");
+    if (rol !== "mesa" && !r.getBool("contra_exenta") && !r.getBool("contra_entregada")) recordar.entrega = M.recordatorio(datos, ctx, "entrega");
+  }
+  const correos = e.app.findRecordsByFilter("esp_correos", "pedido = {:p} && tipo != 'equipo'", "-created", 20, 0, { p: r.id }).map((c) => ({
+    tipo: c.getString("tipo"), para: c.getString("para"), asunto: c.getString("asunto"), estado: c.getString("estado"), created: c.getString("created"),
+  }));
+  return e.json(200, {
+    mensaje: M.institucion(datos, ctx),
+    recordar: recordar,
+    seguimiento: ctx.seguimiento,
+    correo_activo: C.activo(e.app),
+    correos: correos,
+    antecedentes: rol === "mesa" ? { cumplidos: 0, deudas: [] } : P.antecedentes(e.app, {
+      id: r.id, institucion: r.getString("institucion"), telefono: r.getString("solicitante_telefono"), email: r.getString("solicitante_email"),
+    }),
+  });
+}, $apis.requireAuth("usuarios", "_superusers"));
+
+routerAdd("POST", "/api/espacios/pedidos/{id}/nota", (e) => {
+  const P = require(`${__hooks}/lib_pedidos.js`);
+  const H = require(`${__hooks}/lib_historial.js`);
+  if (!P.rolTiene(P.rolDe(e.auth), P.ROLES_CARGA)) throw new ForbiddenError("Tu usuario no puede adjuntar notas.");
+  let r = null;
+  try {
+    r = e.app.findRecordById("esp_pedidos", e.request.pathValue("id"));
+  } catch (_) {
+    throw new NotFoundError("Ese pedido no existe.");
+  }
+  let archivos = [];
+  try {
+    archivos = e.findUploadedFiles("nota");
+  } catch (_) {
+    archivos = [];
+  }
+  if (!archivos.length) throw new BadRequestError("Elegí una foto o un PDF.");
+  if (r.getStringSlice("nota").length + archivos.length > 5) throw new BadRequestError("Se pueden adjuntar hasta 5 archivos por pedido.");
+  r.set("nota+", archivos);
+  try {
+    e.app.save(r);
+  } catch (err) {
+    throw new BadRequestError("No se pudo guardar el archivo. Tiene que ser una foto o un PDF de hasta 12 megas.");
+  }
+  try {
+    H.guardar(e.app, {
+      quien: e.auth.id, quien_nombre: P.nombreDe(e.auth), accion: "editar", seccion: "Pedidos", registro: r.id, pedido: r.id,
+      resumen: `Adjuntó la nota al pedido ${P.codigoCorto(r.getInt("numero"))}`,
+    });
+  } catch (err) {
+    console.log("[historial] no se pudo anotar un adjunto — " + err);
+  }
+  return e.json(200, { nota: r.getStringSlice("nota") });
+}, $apis.requireAuth("usuarios"), $apis.bodyLimit(64 * 1024 * 1024));
+
+routerAdd("POST", "/api/espacios/pedidos/{id}/devolucion", (e) => {
+  const P = require(`${__hooks}/lib_pedidos.js`);
+  const A = require(`${__hooks}/lib_agenda.js`);
+  const H = require(`${__hooks}/lib_historial.js`);
+  const rol = P.rolDe(e.auth);
+  let r = null;
+  try {
+    r = e.app.findRecordById("esp_pedidos", e.request.pathValue("id"));
+  } catch (_) {
+    throw new NotFoundError("Ese pedido no existe.");
+  }
+  let puede = P.rolTiene(rol, P.ROLES_GESTION);
+  if (rol === "responsable") {
+    try {
+      puede = e.app.findRecordById("esp_espacios", r.getString("espacio")).getStringSlice("responsables").indexOf(e.auth.id) >= 0;
+    } catch (_) {
+      puede = false;
+    }
+  }
+  if (!puede) throw new ForbiddenError("Lo puede anotar el equipo o el responsable de ese espacio.");
+  const b = e.requestInfo().body || {};
+  const como = P.texto(b.devolucion, 20);
+  const detalle = P.texto(b.devolucion_detalle, 1000);
+  if (["bien", "con_danos"].indexOf(como) < 0) throw new BadRequestError("Elegí cómo quedó el espacio.");
+  if (como === "con_danos" && detalle.length < 3) throw new BadRequestError("Contá qué daños hubo.");
+  if (["en_proceso", "finalizado"].indexOf(r.getString("estado")) < 0) throw new BadRequestError("Se anota cuando el evento ya empezó o terminó.");
+  r.set("devolucion", como);
+  r.set("devolucion_detalle", detalle);
+  r.set("devolucion_en", A.hoy());
+  r.set("devolucion_por", P.nombreDe(e.auth));
+  r.set("danos_resueltos", false);
+  e.app.saveNoValidate(r);
+  try {
+    H.guardar(e.app, {
+      quien: e.auth.id, quien_nombre: P.nombreDe(e.auth), accion: "editar", seccion: "Pedidos", registro: r.id, pedido: r.id,
+      resumen: `Anotó cómo quedó el espacio en el pedido ${P.codigoCorto(r.getInt("numero"))}: ${como === "bien" ? "bien" : "con daños"}`,
+    });
+  } catch (err) {
+    console.log("[historial] no se pudo anotar la devolución — " + err);
+  }
+  return e.json(200, { devolucion: como });
+}, $apis.requireAuth("usuarios"));
+
+routerAdd("POST", "/api/espacios/antecedentes", (e) => {
+  const P = require(`${__hooks}/lib_pedidos.js`);
+  if (!P.rolTiene(P.rolDe(e.auth), P.ROLES_LECTURA)) throw new ForbiddenError("Tu usuario no puede ver los antecedentes.");
+  const b = e.requestInfo().body || {};
+  return e.json(200, P.antecedentes(e.app, { id: P.texto(b.id, 40), institucion: P.texto(b.institucion, 40), telefono: b.telefono, email: b.email }));
+}, $apis.requireAuth("usuarios", "_superusers"));
+
+routerAdd("GET", "/api/espacios/semana", (e) => {
+  return e.json(200, require(`${__hooks}/lib_semana.js`).armar(e.app, String(e.request.url.query().get("desde") || "")));
+}, $apis.requireAuth("usuarios", "_superusers"));
+
+routerAdd("POST", "/api/espacios/correo-prueba", (e) => {
+  const P = require(`${__hooks}/lib_pedidos.js`);
+  const C = require(`${__hooks}/lib_correos.js`);
+  if (!P.rolTiene(P.rolDe(e.auth), P.ROLES_DIRECCION)) throw new ForbiddenError("Solo la dirección.");
+  if (!C.activo(e.app)) throw new BadRequestError("El correo automático todavía no está configurado en el servidor.");
+  C.encolar(e.app, {
+    tipo: "prueba", para: e.auth.getString("email"), asunto: "Prueba de correo de Espacios",
+    texto: "Si te llegó este correo, los avisos automáticos de Espacios funcionan.\n\n" + P.config(e.app).organismo,
+  });
+  return e.json(200, { para: e.auth.getString("email") });
+}, $apis.requireAuth("usuarios"));
 
 routerAdd("GET", "/api/espacios/agenda", (e) => {
   const P = require(`${__hooks}/lib_pedidos.js`);

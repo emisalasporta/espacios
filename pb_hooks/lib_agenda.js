@@ -105,6 +105,19 @@ function hoy(ahoraMs) {
   return deUTC(ms - 3 * 3600000);
 }
 
+/** Este momento en Catamarca: "2026-12-14 18:30". */
+function ahora(ahoraMs) {
+  const ms = typeof ahoraMs === "number" ? ahoraMs : Date.now();
+  const d = new Date(ms - 3 * 3600000);
+  const dos = (n) => (n < 10 ? "0" : "") + n;
+  return deUTC(ms - 3 * 3600000) + " " + dos(d.getUTCHours()) + ":" + dos(d.getUTCMinutes());
+}
+
+/** El lunes de la semana que contiene la fecha dada. */
+function lunesDe(f) {
+  return sumarDias(f, -((new Date(aUTC(f)).getUTCDay() + 6) % 7));
+}
+
 /* ───────── Ocupaciones: cada uso concreto de un espacio en un día ───────── */
 
 /**
@@ -222,7 +235,7 @@ function validarHorario(p) {
  *          "libre"
  *   conflictos [{ tipo, id, titulo, estado?, fecha, desde, hasta }]
  *
- * Los pedidos inviables o cancelados no ocupan nada. El propio pedido (mismo
+ * Los pedidos inviables no ocupan nada. El propio pedido (mismo
  * id) no choca consigo mismo.
  */
 function evaluar(solicitud, ocupado) {
@@ -264,7 +277,7 @@ function evaluar(solicitud, ocupado) {
   for (let i = 0; i < pedidos.length; i++) {
     const p = pedidos[i];
     if (solicitud.id && p.id === solicitud.id) continue;
-    if (p.estado === "inviable" || p.estado === "cancelado") continue;
+    if (p.estado === "inviable") continue;
     const ocs = ocupacionesDePedido(p);
     for (let j = 0; j < ocs.length; j++) {
       for (let k = 0; k < mias.length; k++) if (sePisan(ocs[j], mias[k])) anotar("pedido", p, ocs[j]);
@@ -287,15 +300,16 @@ function evaluar(solicitud, ocupado) {
 }
 
 /**
- * Los choques que IMPIDEN aprobar: con fechas bloqueadas o con otro pedido ya
- * aprobado o viable. (Un pedido pendiente o una actividad fija no impiden:
- * se avisa, y el equipo decide.)
+ * Los choques importantes: con fechas bloqueadas o con otro evento ya
+ * confirmado. No impiden aprobar, pero hay que escribir por qué va igual.
+ * (Un pedido sin decidir o una actividad fija solo se avisan.)
  */
 function choquesQueFrenan(conflictos) {
   const res = [];
+  const confirmado = { aprobado: 1, en_proceso: 1, finalizado: 1, completado: 1 };
   for (let i = 0; i < conflictos.length; i++) {
     const c = conflictos[i];
-    if (c.tipo === "bloqueo" || (c.tipo === "pedido" && (c.estado === "aprobado" || c.estado === "viable"))) res.push(c);
+    if (c.tipo === "bloqueo" || (c.tipo === "pedido" && confirmado[c.estado])) res.push(c);
   }
   return res;
 }
@@ -313,6 +327,8 @@ module.exports = {
   esHabil,
   sumarDiasHabiles,
   hoy,
+  ahora,
+  lunesDe,
   ocupacionesDePedido,
   ocurrenciasDeActividad,
   ocurrenciasDeBloqueo,

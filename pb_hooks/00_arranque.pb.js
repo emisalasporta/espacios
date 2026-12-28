@@ -10,7 +10,7 @@ onBootstrap((e) => {
   e.next();
   const hayAlgo =
     $os.getenv("ESPACIOS_SUPER_EMAIL") || $os.getenv("ESPACIOS_URL") ||
-    $os.getenv("ESPACIOS_ADMIN_EMAIL") || $os.getenv("RESPALDO_S3_BUCKET");
+    $os.getenv("ESPACIOS_ADMIN_EMAIL") || $os.getenv("RESPALDO_S3_BUCKET") || $os.getenv("CORREO_SERVIDOR");
   if (!hayAlgo) return;
   try {
     e.app.runAllMigrations();

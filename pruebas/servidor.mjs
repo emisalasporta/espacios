@@ -15,7 +15,9 @@ export const ADMIN = { email: "admin@prueba.local", clave: "claveadmin123" };
 
 let puertoLibre = 8150 + Math.floor(Math.random() * 400);
 
-export async function arrancar({ publico } = {}) {
+export const SUPER = { email: "soporte@prueba.local", clave: "clavedesoporte123" };
+
+export async function arrancar({ publico, entorno } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "espacios-"));
   const puerto = puertoLibre++;
   const binario = existsSync(join(raiz, "pocketbase")) ? join(raiz, "pocketbase") : "/tmp/pbbin/pocketbase";
@@ -29,6 +31,10 @@ export async function arrancar({ publico } = {}) {
       ESPACIOS_ADMIN_EMAIL: ADMIN.email,
       ESPACIOS_ADMIN_CLAVE: ADMIN.clave,
       ESPACIOS_ADMIN_NOMBRE: "Emi Prueba",
+      ESPACIOS_SUPER_EMAIL: SUPER.email,
+      ESPACIOS_SUPER_CLAVE: SUPER.clave,
+      ESPACIOS_URL: "https://espacios.prueba",
+      ...entorno,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -65,13 +71,20 @@ export async function arrancar({ publico } = {}) {
     if (r.status !== 200) throw new Error("no pudo entrar " + email + ": " + JSON.stringify(r.datos));
     return { token: r.datos.token, usuario: r.datos.record };
   };
+  /** Corre ahora una de las tareas que el sistema hace por horario. */
+  const correrTarea = async (id) => {
+    const s = await api("POST", "/api/collections/_superusers/auth-with-password", { cuerpo: { identity: SUPER.email, password: SUPER.clave } });
+    const r = await api("POST", `/api/crons/${id}`, { token: s.datos.token });
+    if (r.status !== 204) throw new Error("no corrió " + id + ": " + JSON.stringify(r.datos));
+    await new Promise((r) => setTimeout(r, 400));
+  };
   const cerrar = () => {
     proc.kill("SIGTERM");
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch (_) {}
   };
-  return { url, api, entrar, cerrar, log: () => log };
+  return { url, api, entrar, cerrar, correrTarea, dir, log: () => log };
 }
 
 /** Fecha a N días de hoy (hora de Argentina). */

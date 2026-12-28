@@ -61,6 +61,8 @@ onRecordDeleteRequest((e) => {
 onRecordDeleteRequest((e) => {
   const hay = e.app.findRecordsByFilter("esp_espacios", "sede = {:id}", "", 1, 0, { id: e.record.id });
   if (hay.length) throw new BadRequestError("La sede tiene espacios cargados. Desactivala en vez de borrarla.");
+  const nec = e.app.findRecordsByFilter("esp_necesidades", "sede = {:id}", "", 1, 0, { id: e.record.id });
+  if (nec.length) throw new BadRequestError("La sede tiene necesidades cargadas. Desactivala en vez de borrarla.");
   e.next();
 }, "esp_sedes");
 
@@ -157,11 +159,64 @@ onRecordUpdateRequest((e) => {
     P.relanzar(err);
   }
   e.next();
-  if (info && info.cambioEstado && info.a === "aprobado") {
+  if (!info) return;
+  if (info.cambioEstado && info.a === "aprobado") {
     try {
       P.crearTareas(e.app, e.record);
     } catch (err) {
       console.log("[pedidos] no se pudieron crear las tareas — " + err);
     }
   }
+  if (info.entrego) {
+    try {
+      require(`${__hooks}/lib_ciclo.js`).recibir(e.app, e.record);
+    } catch (err) {
+      console.log("[ciclo] no se pudo anotar lo recibido — " + err);
+    }
+  }
+  if (info.cambioEstado && (info.a === "evaluacion" || info.a === "aprobado") && info.de !== "aprobado") {
+    try {
+      require(`${__hooks}/lib_correos.js`).avisarInstitucion(e.app, e.record);
+    } catch (err) {
+      console.log("[correo] no se pudo preparar el aviso — " + err);
+    }
+  }
 }, "esp_pedidos");
+
+/** Lo que cada rol no tiene que ver de un pedido, aunque pueda abrirlo. */
+onRecordEnrich((e) => {
+  e.next();
+  const auth = e.requestInfo && e.requestInfo.auth;
+  let rol = "";
+  try {
+    rol = auth && auth.collection().name === "usuarios" ? auth.getString("rol") : "";
+  } catch (_) {
+    rol = "";
+  }
+  if (rol !== "mesa" && rol !== "responsable") return;
+  const ocultos = {
+    esp_pedidos: ["notas_internas", "motivo", "alternativa", "conflicto_motivo", "contra_valor", "contra_exenta_motivo", "contra_exenta_pedida_por"],
+    esp_instituciones: ["notas"],
+  }[e.record.collection().name] || [];
+  for (let i = 0; i < ocultos.length; i++) e.record.hide(ocultos[i]);
+  if (rol === "mesa" && e.record.collection().name === "esp_pedidos")
+    e.record.hide("contra_detalle", "contra_items", "contra_exenta", "contra_entregada", "contra_entregada_en", "contra_entrega_vence");
+}, "esp_pedidos", "esp_instituciones");
+
+/* ───────── Necesidades ───────── */
+
+onRecordCreateRequest((e) => {
+  require(`${__hooks}/lib_reglas.js`).necesidad(e.app, e.auth, e.record);
+  e.next();
+}, "esp_necesidades");
+onRecordUpdateRequest((e) => {
+  require(`${__hooks}/lib_reglas.js`).necesidad(e.app, e.auth, e.record);
+  e.next();
+}, "esp_necesidades");
+
+/* ───────── Tareas ───────── */
+
+onRecordCreateRequest((e) => {
+  if (!e.record.getString("estado")) e.record.set("estado", "por_hacer");
+  e.next();
+}, "esp_tareas");

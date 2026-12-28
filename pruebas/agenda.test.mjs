@@ -46,6 +46,12 @@ test("hoy en Catamarca no depende del reloj del servidor", () => {
   assert.equal(A.hoy(Date.UTC(2026, 11, 15, 3, 0)), "2026-12-15");
 });
 
+test("la hora de Catamarca y el lunes de la semana", () => {
+  assert.equal(A.ahora(Date.UTC(2026, 11, 15, 2, 5)), "2026-12-14 23:05");
+  assert.equal(A.lunesDe("2026-12-20"), "2026-12-14");
+  assert.equal(A.lunesDe("2026-12-14"), "2026-12-14");
+});
+
 test("validación de horarios", () => {
   const ok = { fecha_desde: "2027-01-20", fecha_hasta: "2027-01-20", hora_inicio: "18:00", hora_fin: "21:00" };
   assert.deepEqual(A.validarHorario(ok), []);
@@ -98,10 +104,9 @@ test("pedido pendiente que se pisa → condicionada pero no frena", () => {
   assert.equal(A.choquesQueFrenan(r.conflictos).length, 0);
 });
 
-test("inviables, cancelados y el mismo pedido no cuentan", () => {
+test("inviables y el mismo pedido no cuentan", () => {
   const ps = [
     { id: "x", estado: "inviable", ...base },
-    { id: "y", estado: "cancelado", ...base },
     { id: "z", estado: "aprobado", ...base },
   ];
   assert.equal(A.evaluar({ ...base, id: "z" }, { pedidos: ps }).estado, "libre");

@@ -22,13 +22,17 @@ const MAX_CAMPOS = 60;
 const SECCION = {
   esp_sedes: "Sedes", esp_espacios: "Espacios", esp_actividades: "Actividades fijas",
   esp_bloqueos: "Bloqueos", esp_instituciones: "Instituciones", esp_pedidos: "Pedidos",
-  esp_tareas: "Tareas", esp_config: "Configuración", usuarios: "Usuarios",
+  esp_tareas: "Tareas", esp_necesidades: "Necesidades", esp_config: "Configuración", usuarios: "Usuarios",
 };
 
 const ESTADOS = {
-  pendiente: "Pendiente", evaluacion: "En evaluación", viable: "Viable, falta convenio",
-  aprobado: "Aprobado", inviable: "No se puede", cancelado: "Cancelado",
+  pendiente: "Pendiente", evaluacion: "En evaluación", aprobado: "Aprobado", en_proceso: "En proceso",
+  finalizado: "Finalizado", completado: "Completado", inviable: "Inviable",
 };
+
+function codigoDe(r) {
+  return require(`${__hooks}/lib_pedidos.js`).codigoCorto(r.getInt("numero"));
+}
 
 function recortar(v) {
   if (v === null || v === undefined) return "";
@@ -52,7 +56,7 @@ function nombreDe(app, coleccionId, id) {
   try {
     const d = app.findRecordById(coleccionId, id);
     const c = d.collection().name;
-    if (c === "esp_pedidos") return "N° " + d.getInt("numero");
+    if (c === "esp_pedidos") return codigoDe(d);
     return d.getString("nombre") || d.getString("titulo") || id;
   } catch (_) {
     return id;
@@ -120,10 +124,18 @@ function resumen(app, accion, r, cambios, cuerpo) {
   const nom = r.getString("nombre") || r.getString("titulo");
   switch (c) {
     case "esp_pedidos": {
-      const num = "N° " + r.getInt("numero");
+      const num = codigoDe(r);
       if (accion === "estado") return `Pasó el pedido ${num} a «${ESTADOS[r.getString("estado")] || r.getString("estado")}»`;
       if (accion === "editar" && cambios && cambios.avisado && r.getBool("avisado"))
-        return `Marcó que avisó a la institución del pedido ${num}`;
+        return r.getString("estado") === "inviable" ? `Marcó que llamó por el pedido ${num}` : `Marcó que avisó a la institución del pedido ${num}`;
+      if (accion === "editar" && cambios) {
+        const hizo = [];
+        if (cambios.convenio_firmado && r.getBool("convenio_firmado")) hizo.push("comodato firmado");
+        if (cambios.seguro_presentado && r.getBool("seguro_presentado")) hizo.push("seguro presentado");
+        if (cambios.contra_entregada && r.getBool("contra_entregada")) hizo.push("contraprestación recibida");
+        if (cambios.devolucion && r.getString("devolucion")) hizo.push(r.getString("devolucion") === "bien" ? "espacio devuelto en condiciones" : "espacio devuelto con daños");
+        if (hizo.length) return `Pedido ${num}: ${hizo.join(", ")}`;
+      }
       return tres([`Cargó el pedido ${num} (${nom})`, `Editó el pedido ${num}`, `Borró el pedido ${num} (${nom})`]);
     }
     case "esp_tareas":
@@ -139,6 +151,9 @@ function resumen(app, accion, r, cambios, cuerpo) {
       return tres([`Bloqueó fechas: ${nom}`, `Editó el bloqueo ${nom}`, `Quitó el bloqueo ${nom}`]);
     case "esp_instituciones":
       return tres([`Dio de alta la institución ${nom}`, `Editó la institución ${nom}`, `Borró la institución ${nom}`]);
+    case "esp_necesidades":
+      if (accion === "editar" && cambios && cambios.cubierta && r.getBool("cubierta")) return `Dio por cubierta la necesidad «${nom}»`;
+      return tres([`Cargó la necesidad «${nom}»`, `Editó la necesidad «${nom}»`, `Borró la necesidad «${nom}»`]);
     case "esp_config":
       return "Cambió la configuración";
     case "usuarios":

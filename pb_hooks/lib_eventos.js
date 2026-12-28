@@ -15,7 +15,7 @@
 
 const COLECCIONES = [
   "esp_sedes", "esp_espacios", "esp_actividades", "esp_bloqueos",
-  "esp_instituciones", "esp_pedidos", "esp_tareas", "usuarios",
+  "esp_instituciones", "esp_pedidos", "esp_tareas", "esp_necesidades", "usuarios",
 ];
 
 /** Qué datos viajan en el evento, por colección (sin datos personales). */
@@ -42,6 +42,8 @@ function datosDe(r) {
       return { nombre: g("nombre"), tipo: g("tipo"), id_externo: g("id_externo") };
     case "esp_tareas":
       return { pedido: g("pedido"), estado: g("estado"), vence: g("vence") };
+    case "esp_necesidades":
+      return { nombre: g("nombre"), sede: g("sede"), clase: g("clase"), cantidad: r.getInt("cantidad"), cubierta: r.getBool("cubierta") };
     case "usuarios":
       return { nombre: g("nombre"), rol: g("rol"), activo: r.getBool("activo"), id_externo: g("id_externo") };
   }
@@ -65,7 +67,7 @@ function nombre(r, accion) {
   const c = r.collection().name.replace(/^esp_/, "");
   const singular = {
     sedes: "sede", espacios: "espacio", actividades: "actividad", bloqueos: "bloqueo",
-    instituciones: "institucion", pedidos: "pedido", tareas: "tarea", usuarios: "usuario",
+    instituciones: "institucion", pedidos: "pedido", tareas: "tarea", necesidades: "necesidad", usuarios: "usuario",
   }[c] || c;
   return singular + "." + accion;
 }

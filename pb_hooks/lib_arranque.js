@@ -19,6 +19,11 @@
  *   RESPALDO_S3_ENDPOINT / RESPALDO_S3_BUCKET / RESPALDO_S3_REGION /
  *   RESPALDO_S3_ACCESS_KEY / RESPALDO_S3_SECRET / RESPALDO_CONSERVAR
  *       Copia de seguridad diaria fuera del servidor.
+ *
+ *   CORREO_SERVIDOR / CORREO_PUERTO / CORREO_USUARIO / CORREO_CLAVE /
+ *   CORREO_REMITENTE / CORREO_NOMBRE
+ *       Los avisos automáticos por correo. Sin estas variables la plataforma
+ *       no manda nada: arma el mensaje y lo manda una persona.
  */
 
 function env(nombre) {
@@ -120,6 +125,27 @@ function ajustes(app) {
     poner(settings.backups, "cron", "0 6 * * *");
     poner(settings.backups, "cronMaxKeep", parseInt(env("RESPALDO_CONSERVAR"), 10) || 14);
   }
+  const correo = {
+    host: env("CORREO_SERVIDOR"),
+    port: parseInt(env("CORREO_PUERTO"), 10) || 587,
+    username: env("CORREO_USUARIO"),
+    password: String($os.getenv("CORREO_CLAVE") || "").trim(),
+  };
+  const remitente = env("CORREO_REMITENTE") || correo.username;
+  if (correo.host && remitente && (!correo.username || correo.password)) {
+    poner(settings.smtp, "enabled", true);
+    poner(settings.smtp, "host", correo.host);
+    poner(settings.smtp, "port", correo.port);
+    poner(settings.smtp, "username", correo.username);
+    poner(settings.smtp, "password", correo.password);
+    // 465 cifra desde el principio; los demás puertos cifran al conectar.
+    poner(settings.smtp, "tls", correo.port === 465);
+    poner(settings.meta, "senderAddress", remitente);
+    poner(settings.meta, "senderName", env("CORREO_NOMBRE") || "Secretaría de Deportes y Recreación");
+  } else if (settings.smtp.enabled) {
+    poner(settings.smtp, "enabled", false);
+  }
+  if (!correo.host && (correo.username || correo.password)) console.log("[arranque] falta CORREO_SERVIDOR: el correo automático queda apagado.");
   if (cambio) {
     app.save(settings);
     console.log("[arranque] configuración del servidor aplicada.");

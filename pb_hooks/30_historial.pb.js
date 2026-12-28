@@ -9,7 +9,7 @@
  */
 const SECCIONES = [
   "esp_sedes", "esp_espacios", "esp_actividades", "esp_bloqueos",
-  "esp_instituciones", "esp_pedidos", "esp_tareas", "esp_config", "usuarios",
+  "esp_instituciones", "esp_pedidos", "esp_tareas", "esp_necesidades", "esp_config", "usuarios",
 ];
 
 onRecordCreateRequest((e) => {
