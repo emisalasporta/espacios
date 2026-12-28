@@ -17,6 +17,10 @@ de personas de la estructura mayor, uniendo por correo o por `id_externo`.
 `id_externo`: ahí va el código que esa misma cosa tenga en la estructura mayor.
 Hoy queda vacío.
 
+**Necesidades y recibidos.** `esp_necesidades` (lo que falta en cada sede y en el
+depósito) y `esp_recibidos` (lo que trajeron, con número de inventario si
+corresponde) son la puerta para un sistema de stock por sede.
+
 **Una cuenta de solo lectura.** El rol `integracion` puede leer todo y no
 puede cambiar nada.
 

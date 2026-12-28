@@ -16,13 +16,13 @@
  * tenga en la estructura mayor. Hoy queda vacío.
  *
  * ── Roles ──
- *   admin        Emiliano. Todo, incluidos los usuarios.
- *   director     Fede y Enrique. Todo lo operativo, configuración, espacios,
- *                reabrir pedidos cerrados y borrar.
- *   equipo       El equipo de préstamos. Evalúa, carga, avisa, controla.
+ *   admin        Todo, incluidos los usuarios.
+ *   director     Todo lo operativo, la configuración y los espacios; reabre
+ *                pedidos cerrados y borra.
+ *   equipo       Evalúa, carga, avisa, controla.
  *   responsable  Responsable de un poli o taller. Ve el calendario y los
  *                pedidos aprobados de SUS espacios y carga sus actividades fijas.
- *   autoridad    Guillermo y otras autoridades. Ve todo, no cambia nada.
+ *   autoridad    Ve todo, no cambia nada.
  *   integracion  Cuenta de servicio para la estructura mayor. Solo lectura.
  *
  * Los permisos se aplican acá, en el servidor. La pantalla solo esconde lo
