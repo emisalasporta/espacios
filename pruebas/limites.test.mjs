@@ -84,3 +84,13 @@ test("un evento de varios días con armado el día anterior", async () => {
   });
   assert.equal(mal.status, 400);
 });
+
+test("una versión nueva se ve: las páginas no se guardan y lo viejo se descarta una vez", async () => {
+  const r = await fetch(`${S.url}/`);
+  assert.equal(r.headers.get("cache-control"), "no-cache");
+  assert.equal(r.headers.get("clear-site-data"), '"cache"');
+  const api = await fetch(`${S.url}/api/health`);
+  assert.equal(api.headers.get("clear-site-data"), '"cache"', "también al pedir datos desde una página vieja");
+  const otra = await fetch(`${S.url}/`, { headers: { Cookie: "espacios_al_dia=1" } });
+  assert.equal(otra.headers.get("clear-site-data"), null);
+});
