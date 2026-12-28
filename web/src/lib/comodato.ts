@@ -24,6 +24,12 @@ export const PALABRAS: Record<string, string> = {
   anio: "el año",
 };
 
+/** En un contrato la fecha lleva el año: "12/09" → "12/09/2026". */
+function conAnio(texto: string, fechas: (string | undefined)[]): string {
+  for (const f of new Set(fechas.filter(Boolean) as string[])) texto = texto.replaceAll(`${f.slice(8, 10)}/${f.slice(5, 7)}`, (m, i: number, todo: string) => (todo[i + 5] === "/" ? m : `${m}/${f.slice(0, 4)}`));
+  return texto;
+}
+
 export function completarComodato(cfg: Config, p: Pedido, espacio: string, sede: string, hoy: string, bienes: string[] = []): string {
   const datos: Record<string, string> = {
     organismo: `la ${cfg.organismo}`,
@@ -34,9 +40,9 @@ export function completarComodato(cfg: Config, p: Pedido, espacio: string, sede:
     sede,
     evento: p.titulo,
     tipo: nombreDe(TIPOS_EVENTO, p.tipo_evento).toLowerCase(),
-    cuando: cuando(p),
+    cuando: conAnio(cuando(p), [p.fecha_desde, p.fecha_hasta]),
     armado:
-      p.armado && p.armado_fecha ? `Puede entrar a armar el ${diaCorto(p.armado_fecha)}, de ${p.armado_hora_inicio || "08:00"} a ${p.armado_hora_fin || "20:00"}.` : "",
+      p.armado && p.armado_fecha ? `Puede entrar a armar el ${conAnio(diaCorto(p.armado_fecha), [p.armado_fecha])}, de ${p.armado_hora_inicio || "08:00"} a ${p.armado_hora_fin || "20:00"}.` : "",
     personas: p.asistentes ? `${p.asistentes} personas` : "____________________",
     inventariables:
       cfg.comodato_inventariables && bienes.length ? `Como contraprestación, la Institución entrega estos bienes, que pasan al inventario de la Secretaría: ${bienes.join(", ")}.` : "",

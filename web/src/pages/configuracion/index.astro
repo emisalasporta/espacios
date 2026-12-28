@@ -21,7 +21,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     </div>
 
     <section class="tabpane" data-pane="parametros">
-      <form id="f-param" class="card pad" style="max-width:760px" novalidate>
+      <form id="f-param" class="card pad" novalidate>
         <div class="form-grid" id="campos-param"></div>
         <div class="login-error hidden" data-error role="alert"></div>
         <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="submit">Guardar</button></div>
@@ -29,10 +29,10 @@ import AppLayout from "../../layouts/AppLayout.astro";
     </section>
 
     <section class="tabpane hidden" data-pane="formulario">
-      <div class="card pad" style="max-width:760px">
+      <div class="card pad">
         <div class="qr">
           <canvas id="qr"></canvas>
-          <div>
+          <div class="texto">
             <p style="margin:0 0 10px">Es el enlace para compartir con las instituciones. No necesitan usuario.</p>
             <div class="copiar"><input id="enlace-form" readonly aria-label="Enlace del formulario" /><button class="btn btn-ghost" type="button" id="copiar-enlace">Copiar</button></div>
             <div class="caja-botones">
@@ -43,10 +43,10 @@ import AppLayout from "../../layouts/AppLayout.astro";
           </div>
         </div>
       </div>
-      <form id="f-form" class="card pad" style="max-width:760px;margin-top:16px" novalidate>
+      <form id="f-form" class="card pad" style="margin-top:16px" novalidate>
         <div class="sub-titulo" style="margin-top:0">Qué pueden pedir</div>
         <p class="nota" style="margin:0 0 10px">Destildá lo que hoy no pueden ofrecer: deja de aparecer en el formulario.</p>
-        <div class="editable" id="lista-nec"></div>
+        <div class="editable tres" id="lista-nec"></div>
         <button class="btn btn-sm btn-ghost" type="button" id="sumar-nec">Agregar otra cosa</button>
         <label class="field" style="margin-top:18px"><span>Condiciones de uso</span><textarea name="condiciones" rows="9" maxlength="6000"></textarea><small>Un renglón por condición. Quien pide tiene que aceptarlas.</small></label>
         <div class="login-error hidden" data-error role="alert"></div>
@@ -55,19 +55,19 @@ import AppLayout from "../../layouts/AppLayout.astro";
     </section>
 
     <section class="tabpane hidden" data-pane="feriados">
-      <div class="card pad" style="max-width:760px">
-        <p style="margin-top:0" class="nota">No cuentan como días hábiles para responder. Están los nacionales de 2027 que ya fija la ley: sumá los provinciales y los puentes cuando se confirmen.</p>
+      <div class="card pad">
+        <p style="margin:0 0 14px" class="nota">No cuentan como días hábiles para responder. Están los nacionales de 2027 que ya fija la ley: sumá los provinciales y los puentes cuando se confirmen.</p>
         <div class="toolbar">
           <label class="field"><input type="date" id="nuevo-feriado" aria-label="Fecha del feriado" /></label>
           <button class="btn btn-ghost" type="button" id="agregar-feriado">Agregar</button>
         </div>
-        <div class="filas" id="lista-feriados"></div>
+        <div class="filas en-columnas" id="lista-feriados"></div>
         <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="button" id="guardar-feriados">Guardar feriados</button></div>
       </div>
     </section>
 
     <section class="tabpane hidden" data-pane="sugerencias">
-      <form id="f-sug" class="card pad" style="max-width:760px" novalidate>
+      <form id="f-sug" class="card pad" novalidate>
         <label class="field" style="max-width:340px"><span>Qué parte del valor se pide (%)</span><input type="number" name="porcentaje_contra" min="0" max="100" step="1" required /><small>Sobre lo que costaría alquilar el espacio esas horas.</small></label>
         <div class="sub-titulo">Distinto según quién pide</div>
         <p class="nota" style="margin:0 0 10px">Donde no pongas nada, corre el porcentaje general. Con 0 no se pide.</p>
@@ -94,7 +94,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     </section>
 
     <section class="tabpane hidden" data-pane="correos">
-      <form id="f-cor" class="card pad" style="max-width:760px" novalidate>
+      <form id="f-cor" class="card pad" novalidate>
         <div id="cor-estado"></div>
         <label class="field" style="margin-top:16px"><span>A quién avisarle del equipo</span><input name="correo_avisos" maxlength="500" placeholder="correo@ejemplo.com, otro@ejemplo.com" /><small>Reciben cada pedido nuevo que entra por el formulario y el resumen de los lunes. Separados por coma.</small></label>
         <div class="opciones"><label class="chk"><input type="checkbox" name="resumen_semanal" data-bool /> Mandar cada lunes el resumen de la semana al encargado de cada sede</label></div>

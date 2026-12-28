@@ -206,7 +206,9 @@ test("comodato: se completa con el pedido y no dice qué se pide a cambio", () =
   const p = { ...PEDIDO, institucion_nombre: "Club Norte", asistentes: 80, contra_items: [{ nombre: "Marcador", cantidad: 1, inventariable: true }] };
   const t = comodato.completarComodato(cfg, p, "Cancha 1", "Poli", "2026-08-01");
   assert.match(t, /^COMODATO E-007 2026/);
-  assert.match(t, /Entre la Secretaría y Club Norte, por Marta Gómez: Cancha 1, Poli, el sábado 12\/09, de 17:00 a 21:00/);
+  assert.match(t, /Entre la Secretaría y Club Norte, por Marta Gómez: Cancha 1, Poli, el sábado 12\/09\/2026, de 17:00 a 21:00/);
+  const semanal = comodato.completarComodato(cfg, { ...p, fecha_desde: "2026-09-01", fecha_hasta: "2027-03-02", dias_semana: ["mar"] }, "C", "P", "2026-08-01");
+  assert.match(semanal, /del martes 01\/09\/2026 al martes 02\/03\/2027/);
   assert.match(t, /80 personas/);
   assert.match(t, /\{otra\}/, "lo que no conoce lo deja a la vista");
   assert.doesNotMatch(t, /Marcador|Pintar/);

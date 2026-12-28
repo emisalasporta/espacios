@@ -542,11 +542,28 @@ a.fila:hover {
   border-radius: var(--r-sm);
   border: 1px solid var(--line);
 }
+.qr .texto {
+  flex: 1;
+  min-width: 240px;
+}
 .copiar {
   display: flex;
   gap: 6px;
   align-items: center;
   flex-wrap: wrap;
+}
+.copiar input {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 440px;
+  height: var(--alto-control);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink);
+  padding: 0 12px;
+  font: inherit;
+  font-size: var(--txt-sm);
 }
 .copiar code {
   font-size: var(--txt-sm);
@@ -1109,6 +1126,20 @@ details[open] > summary {
 }
 .renglon-editable .btn {
   color: var(--muted);
+}
+
+.editable.tres {
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+}
+.filas.en-columnas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0 var(--esp-4);
+}
+.filas.en-columnas .fila,
+.filas.en-columnas .fila:last-child {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
 }
 
 /* Los siete días, parejos: una fila en la compu, dos en el celular. */
