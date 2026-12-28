@@ -26,6 +26,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
   import { codigoCorto } from "../../lib/catalogos";
   import { listaEspacios, listaSedes } from "../../lib/datos";
   import { faltan, ordenar } from "../../lib/contraprestacion";
+  import { abrirModal, campo, valores } from "../../lib/modal";
   import { modalNecesidad } from "../../lib/modales";
 
   const lista = document.getElementById("lista")!;
@@ -86,12 +87,27 @@ import AppLayout from "../../layouts/AppLayout.astro";
     lista.innerHTML = suyos.length
       ? `<div class="card"><div class="filas">${suyos
           .map((r) => {
-            const cuerpo = `<span class="txt"><b>${r.cantidad} × ${esc(r.nombre)}</b><span>${esc([r.de_quien, nombreSede(r.sede), r.inventariable ? `inventario ${r.codigo_inventario || "sin número"}` : ""].filter(Boolean).join(" · "))}</span></span>
-              <span class="lado"><span>${esc(fecha(r.fecha))}</span>${r.valor ? `<span>${esc(montoARS(r.valor * r.cantidad))}</span>` : ""}</span>`;
-            return r.pedido ? `<a class="fila" href="${enlace("/pedidos/ficha", { id: r.pedido })}">${cuerpo}</a>` : `<div class="fila">${cuerpo}</div>`;
+            const txt = `<b>${r.cantidad} × ${esc(r.nombre)}</b><span>${esc([r.de_quien, nombreSede(r.sede), r.inventariable ? `inventario ${r.codigo_inventario || "sin número"}` : ""].filter(Boolean).join(" · "))}</span>`;
+            return `<div class="fila con-accion">${r.pedido ? `<a class="txt" href="${enlace("/pedidos/ficha", { id: r.pedido })}">${txt}</a>` : `<span class="txt">${txt}</span>`}
+              <span class="lado"><span>${esc(fecha(r.fecha))}</span>${r.valor ? `<span>${esc(montoARS(r.valor * r.cantidad))}</span>` : ""}</span>
+              ${puedeGestionar() ? `<button class="btn btn-sm btn-ghost" type="button" data-inventario="${esc(r.id)}">${r.codigo_inventario ? "Cambiar número" : "Inventariar"}</button>` : ""}</div>`;
           })
           .join("")}</div></div>`
       : `<div class="card pad vacio">Todavía no trajeron nada. Se anota solo cuando marcás una contraprestación como recibida.</div>`;
+    lista.querySelectorAll<HTMLButtonElement>("[data-inventario]").forEach((b) => b.addEventListener("click", () => inventariar(recibidos.find((r) => r.id === b.dataset.inventario)!)));
+  }
+
+  /** Lo que queda en el patrimonio lleva su número, aunque se sepa recién cuando llega. */
+  function inventariar(r: Recibido) {
+    abrirModal({
+      titulo: r.nombre,
+      ancho: "chico",
+      cuerpo: campo("Número de inventario", `<input name="codigo_inventario" maxlength="60" required value="${esc(r.codigo_inventario ?? "")}"/>`),
+      alGuardar: async (f) => {
+        await pb.collection("esp_recibidos").update(r.id, valores(f));
+        await cargar();
+      },
+    });
   }
 
   const dibujar = () => (vista === "faltan" ? dibujarFaltan() : dibujarTrajeron());

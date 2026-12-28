@@ -44,7 +44,7 @@ const PASOS = {
   evaluacion: ["pendiente", "aprobado", "inviable"],
   aprobado: ["evaluacion", "inviable"],
   en_proceso: ["inviable"],
-  finalizado: ["completado"],
+  finalizado: ["completado", "inviable"],
   completado: ["finalizado"],
   inviable: ["evaluacion"],
 };
@@ -148,6 +148,8 @@ function config(app) {
     dias_aviso: r.getInt("dias_aviso"),
     dias_seguro_antes: r.getInt("dias_seguro_antes"),
     porcentaje_contra: r.getInt("porcentaje_contra"),
+    dias_danos: r.getInt("dias_danos"),
+    comodato_inventariables: r.getBool("comodato_inventariables"),
     correo_avisos: r.getString("correo_avisos"),
     resumen_semanal: r.getBool("resumen_semanal"),
   };
@@ -182,6 +184,7 @@ function pedidoPlano(r) {
     espacio: r.getString("espacio"),
     fecha_desde: r.getString("fecha_desde"),
     fecha_hasta: r.getString("fecha_hasta"),
+    dias_semana: listaDe(r, "dias_semana"),
     hora_inicio: r.getString("hora_inicio"),
     hora_fin: r.getString("hora_fin"),
     armado: r.getBool("armado"),
@@ -267,9 +270,20 @@ function disponibilidad(app, espacioId, p) {
   return A.evaluar(p, ocupacionDelEspacio(app, espacioId, r.desde, r.hasta));
 }
 
+/** El número que sigue. Se recuerda el último: borrar un pedido no libera su código. */
 function siguienteNumero(app) {
   const ultimos = app.findRecordsByFilter("esp_pedidos", "numero > 0", "-numero", 1, 0);
-  return ultimos.length ? ultimos[0].getInt("numero") + 1 : 1;
+  const cfg = app.findFirstRecordByFilter("esp_config", "id != ''");
+  const n = Math.max(ultimos.length ? ultimos[0].getInt("numero") : 0, cfg.getInt("ultimo_numero")) + 1;
+  cfg.set("ultimo_numero", n);
+  app.saveNoValidate(cfg);
+  return n;
+}
+
+/** Los días de la semana de un pedido que se repite, en orden y sin repetir. */
+function diasSemana(v) {
+  const l = Array.isArray(v) ? v.map(String) : [];
+  return ["lun", "mar", "mie", "jue", "vie", "sab", "dom"].filter((d) => l.indexOf(d) >= 0);
 }
 
 /** Código para el enlace de seguimiento: 12 letras y números sin confusiones. */
@@ -307,6 +321,7 @@ function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
     espacio: texto(c.espacio, 40),
     fecha_desde: texto(c.fecha_desde, 10),
     fecha_hasta: texto(c.fecha_hasta || c.fecha_desde, 10),
+    dias_semana: diasSemana(c.dias_semana),
     hora_inicio: texto(c.hora_inicio, 5),
     hora_fin: texto(c.hora_fin, 5),
     armado: c.armado === true || c.armado === "true" || c.armado === "si",
@@ -322,6 +337,7 @@ function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
     necesidades: [],
     necesidades_detalle: texto(c.necesidades_detalle, 500),
     pedido_por: esEquipo ? texto(c.pedido_por, 120) : "",
+    recibido_el: esEquipo ? texto(c.recibido_el, 10) : "",
   };
   if (!d.armado) {
     d.armado_fecha = "";
@@ -368,11 +384,16 @@ function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
 
   d.necesidades = necesidadesValidas(c.necesidades, cfg, []);
 
+  if (siNo(c.se_repite) && !d.dias_semana.length) errores.push("Elegí qué días de la semana se repite.");
   const horario = A.validarHorario(d);
   for (let i = 0; i < horario.length; i++) errores.push(horario[i]);
   const hoy = A.hoy();
   if (A.esFecha(d.fecha_desde) && d.fecha_desde < hoy) errores.push("La fecha del evento ya pasó.");
   if (d.armado && A.esFecha(d.armado_fecha) && d.armado_fecha < hoy) errores.push("El día de armado ya pasó.");
+
+  if (d.recibido_el && (!A.esFecha(d.recibido_el) || d.recibido_el > hoy || A.diasEntre(d.recibido_el, hoy) > 366))
+    errores.push("La fecha en que llegó la nota no es válida.");
+  if (!d.recibido_el) d.recibido_el = hoy;
 
   let espacio = null;
   if (!d.espacio) errores.push("Elegí el espacio que necesitan.");
@@ -471,7 +492,7 @@ function crearPedido(app, cuerpo, quien) {
     r.set("institucion_nombre", inst.getString("nombre"));
     const campos = [
       "solicitante_nombre", "solicitante_telefono", "solicitante_email", "solicitante_cargo",
-      "titulo", "tipo_evento", "descripcion", "espacio", "fecha_desde", "fecha_hasta",
+      "titulo", "tipo_evento", "descripcion", "espacio", "fecha_desde", "fecha_hasta", "dias_semana", "recibido_el",
       "hora_inicio", "hora_fin", "armado", "armado_fecha", "armado_hora_inicio", "armado_hora_fin",
       "asistentes", "cobra_entrada", "valor_entrada", "riesgo", "requisitos_previos", "acepta_condiciones",
       "necesidades", "necesidades_detalle", "pedido_por",
@@ -482,8 +503,9 @@ function crearPedido(app, cuerpo, quien) {
     r.set("estado", "pendiente");
     r.set("estado_desde", new DateTime());
     const hoy = A.hoy();
-    r.set("responder_antes", A.sumarDiasHabiles(hoy, cfg.dias_habiles_respuesta, cfg.feriados));
-    r.set("dias_al_entrar", A.diasEntre(hoy, d.fecha_desde));
+    // Los plazos corren desde que llegó la nota, no desde que se cargó.
+    r.set("responder_antes", A.sumarDiasHabiles(d.recibido_el, cfg.dias_habiles_respuesta, cfg.feriados));
+    r.set("dias_al_entrar", A.diasEntre(d.recibido_el, d.fecha_desde));
     r.set("talleres_avisados", []);
     r.set("contra_items", []);
     r.set("seguro_vence", plazoAntes(d.fecha_desde, cfg.dias_seguro_antes, hoy));
@@ -551,7 +573,7 @@ function contraDefinida(r) {
 const PROTEGIDOS = [
   "numero", "codigo", "origen", "cargado_por", "responder_antes", "dias_al_entrar",
   "estado_desde", "avisado_en", "avisado_por", "convenio_firmado_en", "contra_entregada_en",
-  "institucion_nombre", "seguro_presentado_en", "devolucion_en", "devolucion_por", "acepta_condiciones", "nota",
+  "institucion_nombre", "seguro_presentado_en", "devolucion_en", "devolucion_por", "acepta_condiciones", "nota", "recibido_el",
 ];
 
 /**
@@ -590,8 +612,10 @@ function antesDeGuardar(app, r, quien, cuerpo) {
   }
 
   // 3) Horario y espacio.
+  r.set("dias_semana", diasSemana(listaDe(r, "dias_semana")));
   const p = pedidoPlano(r);
   const cambioAgenda =
+    listaDe(r, "dias_semana").join() !== listaDe(antes, "dias_semana").join() ||
     ["espacio", "fecha_desde", "fecha_hasta", "hora_inicio", "hora_fin", "armado", "armado_fecha", "armado_hora_inicio", "armado_hora_fin"]
       .some((c) => String(r.get(c)) !== String(antes.get(c)));
   if (!r.getBool("armado")) {
@@ -626,6 +650,12 @@ function antesDeGuardar(app, r, quien, cuerpo) {
     r.set("necesidades", necesidadesValidas(listaDe(r, "necesidades"), cfg, listaDe(antes, "necesidades")));
   }
   r.set("contra_items", itemsLimpios(r.get("contra_items")));
+  if (antes.getBool("contra_entregada") && r.getBool("contra_entregada")) {
+    const igual = (c) => r.getString(c) === antes.getString(c);
+    if (JSON.stringify(itemsLimpios(r.get("contra_items"))) !== JSON.stringify(itemsLimpios(antes.get("contra_items"))) ||
+        !igual("contra_detalle") || r.getBool("contra_exenta") !== antes.getBool("contra_exenta"))
+      errores.push("Ya figura como recibida. Para cambiar qué se pidió, primero destildá «Contraprestación recibida».");
+  }
   if (!r.getBool("cobra_entrada")) r.set("valor_entrada", 0);
 
   // 6) Comodato, seguro, entrega y devolución: las fechas se completan solas.
@@ -648,9 +678,26 @@ function antesDeGuardar(app, r, quien, cuerpo) {
       r.set("devolucion_por", "");
     }
   }
-  if (r.getString("devolucion") !== "con_danos") r.set("danos_resueltos", false);
+  if (r.getString("devolucion") !== "con_danos") {
+    r.set("danos_resueltos", false);
+    r.set("danos_vence", "");
+  }
+  if (r.getBool("seguro_presentado")) r.set("seguro_no_va", false);
   if (r.getString("devolucion") === "con_danos" && texto(r.getString("devolucion_detalle")).length < 3)
     errores.push("Contá qué daños hubo.");
+
+  /** Pisar algo confirmado no frena, pero hay que escribir por qué va igual. */
+  const revisarChoques = (conMotivo) => {
+    if (conMotivo) return;
+    const disp = disponibilidad(app, r.getString("espacio"), Object.assign(pedidoPlano(r), { id: r.id }));
+    const frenan = A.choquesQueFrenan(disp.conflictos);
+    if (!frenan.length) return;
+    const lista = frenan
+      .slice(0, 3)
+      .map((c) => `${c.titulo} (${c.fecha.slice(8, 10)}/${c.fecha.slice(5, 7)} ${c.desde} a ${c.hasta})`)
+      .join("; ");
+    errores.push(`Se pisa con: ${lista}. Si igual va, escribí el motivo en «Por qué va igual» (queda en el historial).`);
+  };
 
   // 7) Estado.
   const de = antes.getString("estado");
@@ -670,17 +717,7 @@ function antesDeGuardar(app, r, quien, cuerpo) {
     } else r.set("se_bajo", false);
 
     if (a === "aprobado") {
-      const disp = disponibilidad(app, r.getString("espacio"), Object.assign(pedidoPlano(r), { id: r.id }));
-      const frenan = A.choquesQueFrenan(disp.conflictos);
-      if (frenan.length && texto(r.getString("conflicto_motivo")).length < 3) {
-        const lista = frenan
-          .slice(0, 3)
-          .map((c) => `${c.titulo} (${c.fecha.slice(8, 10)}/${c.fecha.slice(5, 7)} ${c.desde}–${c.hasta})`)
-          .join("; ");
-        errores.push(
-          `Se pisa con: ${lista}. Si igual va, escribí el motivo en «Por qué va igual» (queda en el historial).`
-        );
-      }
+      revisarChoques(texto(r.getString("conflicto_motivo")).length >= 3);
       const evento = r.getString("fecha_desde");
       if (!A.esFecha(r.getString("convenio_vence"))) {
         let vence = A.sumarDias(hoy, cfg.dias_firma_convenio);
@@ -694,6 +731,8 @@ function antesDeGuardar(app, r, quien, cuerpo) {
     }
 
     if (a === "completado") {
+      if (!r.getBool("convenio_firmado")) errores.push("Para completarlo falta marcar el comodato firmado.");
+      if (!r.getBool("seguro_presentado") && !r.getBool("seguro_no_va")) errores.push("Para completarlo falta marcar el seguro (o que no corresponde).");
       if (!r.getBool("contra_exenta") && !r.getBool("contra_entregada"))
         errores.push("Para completarlo falta marcar que entregaron la contraprestación (o que no se pide, con el motivo).");
       if (!r.getString("devolucion")) errores.push("Para completarlo falta anotar cómo devolvieron el espacio.");
@@ -720,6 +759,16 @@ function antesDeGuardar(app, r, quien, cuerpo) {
     };
     acompaña("seguro_vence", cfg.dias_seguro_antes);
     acompaña("contra_entrega_vence", cfg.dias_entrega_antes);
+  }
+  // Mover algo ya aprobado es otra decisión: se revisa con qué se pisa, y hay
+  // que volver a avisar a la institución y a los profes.
+  const movido = cambioAgenda && !cambioEstado && a === "aprobado" && !errores.length;
+  if (movido) {
+    revisarChoques(tocado("conflicto_motivo") && texto(r.getString("conflicto_motivo")).length >= 3);
+    r.set("avisado", false);
+    r.set("talleres_avisados", []);
+    const tope = A.sumarDias(r.getString("fecha_desde"), -1);
+    if (r.getString("convenio_vence") > tope && !r.getBool("convenio_firmado")) r.set("convenio_vence", tope < hoy ? hoy : tope);
   }
   if (["aprobado", "en_proceso", "finalizado"].indexOf(a) >= 0 && (cambioEstado || cambioAgenda) && !errores.length) {
     const real = estadoPorFecha(pedidoPlano(r), A.ahora());
@@ -752,19 +801,40 @@ function antesDeGuardar(app, r, quien, cuerpo) {
   r.set("talleres_avisados", talleres.filter((x) => typeof x === "string").slice(0, 200));
 
   if (errores.length) throw new ErrorDeUso(errores.join(" "));
-  return { de: de, a: a, cambioEstado: cambioEstado, entrego: r.getBool("contra_entregada") !== antes.getBool("contra_entregada") };
+  return { de: de, a: a, cambioEstado: cambioEstado, movido: movido, diaAntes: diaDePreparar(antes), entrego: r.getBool("contra_entregada") !== antes.getBool("contra_entregada") };
+}
+
+/** El primer día que tiene que estar todo listo (el del armado, si hay). */
+function diaDePreparar(r) {
+  return r.getBool("armado") && A.esFecha(r.getString("armado_fecha")) ? r.getString("armado_fecha") : r.getString("fecha_desde");
+}
+
+/** Si el evento se corre, las tareas que faltan se corren igual. */
+function moverTareas(app, r, diaAntes) {
+  const corrio = A.diasEntre(diaAntes, diaDePreparar(r));
+  if (!corrio) return;
+  const l = app.findRecordsByFilter("esp_tareas", "pedido = {:p} && estado != 'hecha' && vence != ''", "", 200, 0, { p: r.id });
+  for (let i = 0; i < l.length; i++) {
+    const v = A.sumarDias(l[i].getString("vence"), corrio);
+    l[i].set("vence", v < A.hoy() ? A.hoy() : v);
+    app.save(l[i]);
+  }
+}
+
+/** El evento no se hace: lo que faltaba preparar ya no hace falta. */
+function soltarTareas(app, r) {
+  const l = app.findRecordsByFilter("esp_tareas", "pedido = {:p} && estado != 'hecha'", "", 200, 0, { p: r.id });
+  for (let i = 0; i < l.length; i++) app.delete(l[i]);
 }
 
 /** Al aprobar: arma las tareas de preparación a partir de lo que pidieron. */
 function crearTareas(app, r) {
-  const ya = app.findRecordsByFilter("esp_tareas", "pedido = {:p}", "", 1, 0, { p: r.id });
-  if (ya.length) return 0;
+  const ya = app.findRecordsByFilter("esp_tareas", "pedido = {:p}", "", 200, 0, { p: r.id }).map((t) => t.getString("titulo"));
   const nec = listaDe(r, "necesidades");
   const cfg = config(app);
   const cod = codigoCorto(r.getInt("numero"));
   const col = app.findCollectionByNameOrId("esp_tareas");
-  const dia = r.getBool("armado") && A.esFecha(r.getString("armado_fecha")) ? r.getString("armado_fecha") : r.getString("fecha_desde");
-  let vence = A.sumarDias(dia, -1);
+  let vence = A.sumarDias(diaDePreparar(r), -1);
   if (vence < A.hoy()) vence = A.hoy();
   let n = 0;
   const detalle = texto(r.getString("necesidades_detalle"), 120);
@@ -774,6 +844,7 @@ function crearTareas(app, r) {
     const t = new Record(col);
     let titulo = `${nombreNecesidad(cfg, lista[i])} (${cod})`;
     if (lista[i] === "otro" && detalle) titulo = `${detalle} (${cod})`;
+    if (ya.indexOf(titulo.slice(0, 200)) >= 0) continue;
     t.set("pedido", r.id);
     t.set("titulo", titulo.slice(0, 200));
     t.set("estado", "por_hacer");
@@ -845,6 +916,7 @@ function seguimiento(app, codigo) {
     fecha_hasta: r.getString("fecha_hasta"),
     hora_inicio: r.getString("hora_inicio"),
     hora_fin: r.getString("hora_fin"),
+    dias_semana: listaDe(r, "dias_semana"),
     estado: est.clave,
     estado_texto: est.texto,
     responder_antes: e === "pendiente" || e === "evaluacion" ? r.getString("responder_antes") : "",
@@ -852,11 +924,11 @@ function seguimiento(app, codigo) {
     contacto_telefono: cfg.contacto_telefono,
     contacto_email: cfg.contacto_email,
   };
-  if (e === "aprobado") {
+  if (e === "aprobado" || e === "en_proceso" || e === "finalizado") {
     res.falta = [];
     if (!r.getBool("convenio_firmado"))
       res.falta.push({ que: "Firmar el comodato", hasta: r.getString("convenio_vence"), donde: cfg.lugar_convenio });
-    if (!r.getBool("seguro_presentado")) res.falta.push({ que: "Presentar el seguro", hasta: r.getString("seguro_vence"), donde: "" });
+    if (!r.getBool("seguro_presentado") && !r.getBool("seguro_no_va") && e === "aprobado") res.falta.push({ que: "Presentar el seguro", hasta: r.getString("seguro_vence"), donde: "" });
     if (!r.getBool("contra_exenta") && !r.getBool("contra_entregada"))
       res.falta.push({ que: "Cumplir la contraprestación acordada", hasta: r.getString("contra_entrega_vence"), donde: "" });
   }
@@ -1018,6 +1090,8 @@ module.exports = {
   crearPedido,
   antesDeGuardar,
   crearTareas,
+  moverTareas,
+  soltarTareas,
   seguimiento,
   agenda,
 };

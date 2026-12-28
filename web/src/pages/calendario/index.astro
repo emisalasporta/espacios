@@ -174,9 +174,10 @@ import AppLayout from "../../layouts/AppLayout.astro";
     llenarEspacios();
     if (pedidoEsp) selEspacio.value = pedidoEsp.id;
     verPend = document.getElementById("ver-pendientes") as HTMLInputElement | null;
-    for (const [c, clave] of [[verAct, "cal_actividades"], [verPend, "cal_pendientes"]] as const) {
+    // Las actividades fijas se ven de entrada: si no, un horario ocupado parece libre.
+    for (const [c, clave, inicial] of [[verAct, "cal_fijas", true], [verPend, "cal_pendientes", false]] as const) {
       if (!c) continue;
-      c.checked = preferencia(clave, false);
+      c.checked = preferencia(clave, inicial);
       c.addEventListener("change", () => {
         guardarPreferencia(clave, c.checked);
         dibujarMes();

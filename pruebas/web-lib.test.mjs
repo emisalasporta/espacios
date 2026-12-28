@@ -150,6 +150,9 @@ test("los mensajes a la institución: ni un no por escrito, ni qué se pide a ca
 });
 
 test("la pantalla y el correo escriben igual las fechas", () => {
+  const semanal = { ...PEDIDO, fecha_desde: "2026-09-01", fecha_hasta: "2026-12-19", dias_semana: ["mar", "jue", "sab"] };
+  assert.equal(mensajes.cuando(semanal), "los martes, jueves y sábados, del martes 01/09 al sábado 19/12, de 17:00 a 21:00");
+  assert.equal(mensajes.cuando(semanal), M.cuando(semanal));
   assert.equal(mensajes.cuando(PEDIDO), M.cuando(PEDIDO));
   assert.equal(mensajes.diaCorto("2027-01-01"), M.dia("2027-01-01"));
 });
@@ -170,6 +173,10 @@ test("contraprestación: la cuenta de referencia", () => {
   assert.equal(contra.horasDe(PEDIDO), 4);
   assert.equal(contra.horasDe({ ...PEDIDO, fecha_hasta: "2026-09-13", hora_fin: "18:30" }), 3);
   assert.deepEqual(contra.referencia(PEDIDO, 20000, 50), { horas: 4, valorHora: 20000, total: 80000, porcentaje: 50, pedir: 40000 });
+  // Todos los martes y jueves de tres semanas: 6 veces de 4 horas.
+  assert.equal(contra.horasDe({ ...PEDIDO, fecha_desde: "2026-09-01", fecha_hasta: "2026-09-17", dias_semana: ["mar", "jue"] }), 24);
+  assert.equal(contra.porcentajeDe({ porcentaje_contra: 50, porcentajes_contra: { estado: 0 } }, "estado"), 0);
+  assert.equal(contra.porcentajeDe({ porcentaje_contra: 50 }, "club"), 50);
   assert.equal(contra.referencia(PEDIDO, 0, 50), null, "sin valor por hora no se inventa nada");
 });
 
@@ -185,6 +192,8 @@ test("contraprestación: propone lo urgente primero y no se pasa del valor", () 
   const p = contra.proponer(lista, 40000, "s1");
   assert.deepEqual(p.map((i) => [i.nombre, i.cantidad]), [["Canilla", 1], ["Lavandina", 8]]);
   assert.ok(contra.totalDe(p) <= 40000);
+  const ya = new Map([["Canilla", { cantidad: 1, codigos: ["E-003"] }]]);
+  assert.deepEqual(contra.proponer(lista, 16000, "s1", ya).map((i) => [i.nombre, i.cantidad]), [["Lavandina", 5]], "no pide dos veces lo mismo");
   assert.deepEqual(contra.proponer([lista[1]], 40000).map((i) => i.nombre), ["Tribuna"], "si nada entra, propone lo primero");
   assert.equal(contra.enPalabras(p), "1 × Canilla, 8 × Lavandina");
 });
@@ -201,7 +210,7 @@ test("comodato: se completa con el pedido y no dice qué se pide a cambio", () =
   assert.match(t, /80 personas/);
   assert.match(t, /\{otra\}/, "lo que no conoce lo deja a la vista");
   assert.doesNotMatch(t, /Marcador|Pintar/);
-  assert.match(comodato.completarComodato({ ...cfg, comodato_inventariables: true }, p, "Cancha 1", "Poli", "2026-08-01"), /1 Marcador/);
+  assert.match(comodato.completarComodato({ ...cfg, comodato_inventariables: true }, p, "Cancha 1", "Poli", "2026-08-01", ["1 Marcador"]), /pasan al inventario de la Secretaría: 1 Marcador\./);
 });
 
 /* ───────────── Alertas del Inicio ───────────── */
@@ -288,10 +297,11 @@ test("avisar, llamar, comodatos, seguros y contraprestaciones", () => {
 
 test("qué falta para completar un evento", () => {
   const f = (c) => alertas.faltaParaCompletar(ped(1, { estado: "finalizado", ...c }));
-  assert.equal(f({}).length, 2);
-  assert.deepEqual(f({ contra_entregada: true, devolucion: "con_danos" }), ["resolver los daños"]);
-  assert.deepEqual(f({ contra_exenta: true, devolucion: "bien" }), []);
-  assert.deepEqual(f({ contra_entregada: true, devolucion: "con_danos", danos_resueltos: true }), []);
+  const firmado = { convenio_firmado: true, seguro_no_va: true };
+  assert.equal(f({}).length, 4);
+  assert.deepEqual(f({ ...firmado, contra_entregada: true, devolucion: "con_danos" }), ["resolver los daños"]);
+  assert.deepEqual(f({ ...firmado, contra_exenta: true, devolucion: "bien" }), []);
+  assert.deepEqual(f({ ...firmado, contra_entregada: true, devolucion: "con_danos", danos_resueltos: true }), []);
   assert.equal(alertas.contraDefinida(ped(1, { contra_detalle: "" })), false);
   assert.equal(alertas.contraDefinida(ped(1, { contra_detalle: "", contra_items: [{ nombre: "x", cantidad: 1 }] })), true);
 });
@@ -350,7 +360,7 @@ test("el formulario arma el cuerpo y la consulta de disponibilidad", () => {
   const q = fp.consultaDisponibilidad(c);
   assert.deepEqual(q, {
     espacio: "e1", fecha_desde: "2026-09-01", fecha_hasta: "2026-09-01", hora_inicio: "10:00", hora_fin: "12:00",
-    armado: true, armado_fecha: "2026-08-31", armado_hora_inicio: "18:00", armado_hora_fin: "20:00",
+    armado: true, armado_fecha: "2026-08-31", armado_hora_inicio: "18:00", armado_hora_fin: "20:00", dias_semana: [],
   });
   assert.equal(fp.consultaDisponibilidad({ ...c, hora_fin: "09:00" }), null, "termina antes de empezar");
   assert.equal(fp.consultaDisponibilidad({ ...c, espacio: "" }), null);

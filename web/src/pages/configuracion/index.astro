@@ -69,9 +69,9 @@ import AppLayout from "../../layouts/AppLayout.astro";
     <section class="tabpane hidden" data-pane="sugerencias">
       <form id="f-sug" class="card pad" style="max-width:760px" novalidate>
         <label class="field" style="max-width:340px"><span>Qué parte del valor se pide (%)</span><input type="number" name="porcentaje_contra" min="0" max="100" step="1" required /><small>Sobre lo que costaría alquilar el espacio esas horas.</small></label>
-        <div class="sub-titulo">Sugerencias según quién pide</div>
-        <p class="nota" style="margin:0 0 10px">Aparecen escritas al evaluar y se pueden cambiar. Vacío: no se sugiere nada.</p>
-        <div class="form-grid" id="campos-sug"></div>
+        <div class="sub-titulo">Distinto según quién pide</div>
+        <p class="nota" style="margin:0 0 10px">Donde no pongas nada, corre el porcentaje general. Con 0 no se pide.</p>
+        <div id="campos-sug"></div>
         <div class="login-error hidden" data-error role="alert"></div>
         <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="submit">Guardar</button></div>
       </form>
@@ -166,6 +166,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
       ${n("dias_firma_convenio", "Plazo para firmar el comodato (días)", "Desde que se aprueba.", 1, 60)}
       ${n("dias_seguro_antes", "Presentar el seguro (días antes)", "", 0, 60)}
       ${n("dias_entrega_antes", "Entregar la contraprestación (días antes)", "", 0, 60)}
+      ${n("dias_danos", "Resolver daños (días)", "Desde que se anotan.", 0, 90)}
       ${n("dias_aviso", "Avisar en el Inicio (días antes de que venza)", "", 0, 60)}`;
     const f = $<HTMLFormElement>("f-param");
     f.addEventListener("submit", async (ev) => {
@@ -182,6 +183,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
           dias_entrega_antes: Number(v.dias_entrega_antes),
           dias_seguro_antes: Number(v.dias_seguro_antes),
           dias_aviso: Number(v.dias_aviso),
+          dias_danos: Number(v.dias_danos),
         } as Partial<Config>);
         aviso("Configuración guardada");
       } catch (e) {
@@ -350,7 +352,9 @@ import AppLayout from "../../layouts/AppLayout.astro";
   function sugerencias() {
     const s = cfg.sugerencias_contra ?? {};
     $("campos-sug").innerHTML = Object.entries(TIPOS_INSTITUCION)
-      .map(([k, nombre]) => campo(nombre, `<textarea name="${esc(k)}" rows="2" maxlength="1000">${esc(s[k] ?? "")}</textarea>`))
+      .map(([k, nombre]) => `<div class="renglon-contra"><b>${esc(nombre)}</b>
+        <label><input type="number" name="pct_${esc(k)}" min="0" max="100" step="1" value="${cfg.porcentajes_contra?.[k] ?? ""}" placeholder="${cfg.porcentaje_contra}" aria-label="Porcentaje para ${esc(nombre)}"/> %</label>
+        <input type="text" name="${esc(k)}" maxlength="1000" value="${esc(s[k] ?? "")}" placeholder="Qué se suele pedir (opcional)" aria-label="Sugerencia para ${esc(nombre)}"/></div>`)
       .join("");
     const f = $<HTMLFormElement>("f-sug");
     (f.elements.namedItem("porcentaje_contra") as HTMLInputElement).value = String(cfg.porcentaje_contra ?? 50);
@@ -359,10 +363,15 @@ import AppLayout from "../../layouts/AppLayout.astro";
       errorEn(f);
       const v = valores(f);
       const limpio: Record<string, string> = {};
+      const pct: Record<string, number> = {};
       if (!f.checkValidity()) return errorEn(f, "El porcentaje va de 0 a 100.");
-      for (const [k, t] of Object.entries(v)) if (k !== "porcentaje_contra" && typeof t === "string" && t.trim()) limpio[k] = t.trim();
+      for (const [k, t] of Object.entries(v)) {
+        if (k === "porcentaje_contra" || typeof t !== "string" || !t.trim()) continue;
+        if (k.startsWith("pct_")) pct[k.slice(4)] = Number(t);
+        else limpio[k] = t.trim();
+      }
       try {
-        await guardarConfig({ sugerencias_contra: limpio, porcentaje_contra: Number(v.porcentaje_contra) });
+        await guardarConfig({ sugerencias_contra: limpio, porcentajes_contra: pct, porcentaje_contra: Number(v.porcentaje_contra) });
         aviso("Contraprestación guardada");
       } catch (e) {
         errorEn(f, mensajeDeError(e));

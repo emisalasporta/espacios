@@ -78,6 +78,7 @@ routerAdd("POST", "/api/espacios/disponibilidad", (e) => {
     espacio: P.texto(b.espacio, 40),
     fecha_desde: P.texto(b.fecha_desde, 10),
     fecha_hasta: P.texto(b.fecha_hasta || b.fecha_desde, 10),
+    dias_semana: Array.isArray(b.dias_semana) ? b.dias_semana.map(String).slice(0, 7) : [],
     hora_inicio: P.texto(b.hora_inicio, 5),
     hora_fin: P.texto(b.hora_fin, 5),
     armado: b.armado === true || b.armado === "true" || b.armado === "si",
@@ -128,7 +129,7 @@ routerAdd("POST", "/api/espacios/disponibilidad", (e) => {
         x = { responsable_nombre: a.getString("responsable_nombre"), responsable_telefono: a.getString("responsable_telefono"), area: a.getString("area") };
       } else if (c.tipo === "pedido") {
         const p = e.app.findRecordById("esp_pedidos", c.id);
-        x = { numero: p.getInt("numero"), institucion: p.getString("institucion_nombre") };
+        x = { numero: p.getInt("numero"), institucion: p.getString("institucion_nombre"), recibido: p.getString("recibido_el") };
       } else if (c.tipo === "bloqueo") {
         const bl = e.app.findRecordById("esp_bloqueos", c.id);
         x = { motivo: bl.getString("motivo") };
@@ -170,7 +171,7 @@ routerAdd("POST", "/api/espacios/pedidos", (e) => {
   let correo = null;
   try {
     correo = C.avisarInstitucion(e.app, r);
-    if (!quien) C.avisarEquipo(e.app, r);
+    if (!quien || P.rolDe(quien) === "mesa") C.avisarEquipo(e.app, r);
   } catch (err) {
     console.log("[correo] no se pudo preparar el aviso — " + err);
   }
@@ -220,13 +221,23 @@ routerAdd("GET", "/api/espacios/pedidos/{id}/ayuda", (e) => {
   const recordar = {};
   if (r.getString("estado") === "aprobado" || r.getString("estado") === "en_proceso" || r.getString("estado") === "finalizado") {
     if (!r.getBool("convenio_firmado")) recordar.convenio = M.recordatorio(datos, ctx, "convenio");
-    if (!r.getBool("seguro_presentado") && r.getString("estado") === "aprobado") recordar.seguro = M.recordatorio(datos, ctx, "seguro");
+    if (!r.getBool("seguro_presentado") && !r.getBool("seguro_no_va") && r.getString("estado") === "aprobado") recordar.seguro = M.recordatorio(datos, ctx, "seguro");
     if (rol !== "mesa" && !r.getBool("contra_exenta") && !r.getBool("contra_entregada")) recordar.entrega = M.recordatorio(datos, ctx, "entrega");
   }
   const correos = e.app.findRecordsByFilter("esp_correos", "pedido = {:p} && tipo != 'equipo'", "-created", 20, 0, { p: r.id }).map((c) => ({
     tipo: c.getString("tipo"), para: c.getString("para"), asunto: c.getString("asunto"), estado: c.getString("estado"), created: c.getString("created"),
   }));
+  let tipo = "";
+  try {
+    tipo = e.app.findRecordById("esp_instituciones", r.getString("institucion")).getString("tipo");
+  } catch (_) {
+    tipo = "";
+  }
+  // Los bienes con número de inventario van en el comodato: los necesita quien lo imprime.
+  const bienes = cfg.comodato_inventariables ? P.itemsLimpios(r.get("contra_items")).filter((i) => i.inventariable) : [];
   return e.json(200, {
+    institucion_tipo: tipo,
+    inventariables: bienes.map((i) => `${i.cantidad} ${i.nombre}`),
     mensaje: M.institucion(datos, ctx),
     recordar: recordar,
     seguimiento: ctx.seguimiento,
@@ -304,6 +315,9 @@ routerAdd("POST", "/api/espacios/pedidos/{id}/devolucion", (e) => {
   r.set("devolucion_en", A.hoy());
   r.set("devolucion_por", P.nombreDe(e.auth));
   r.set("danos_resueltos", false);
+  // Los daños tienen fecha para resolverse: si no la ponen, la de la configuración.
+  const limite = P.texto(b.danos_vence, 10);
+  r.set("danos_vence", como === "con_danos" ? (A.esFecha(limite) ? limite : A.sumarDias(A.hoy(), P.config(e.app).dias_danos)) : "");
   e.app.saveNoValidate(r);
   try {
     H.guardar(e.app, {

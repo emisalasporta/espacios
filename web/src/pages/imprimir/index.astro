@@ -20,7 +20,7 @@ import ImprimirLayout from "../../layouts/ImprimirLayout.astro";
 
 <script>
   import QRCode from "qrcode";
-  import { pb, type Config, type Pedido } from "../../lib/pocketbase";
+  import { pb, type Ayuda, type Config, type Pedido } from "../../lib/pocketbase";
   import { requiereSesion } from "../../lib/auth";
   import { esc, fechaLarga, hoyInput, mensajeDeError } from "../../lib/ui";
   import { codigoCorto } from "../../lib/catalogos";
@@ -48,7 +48,8 @@ import ImprimirLayout from "../../layouts/ImprimirLayout.astro";
   async function comodato(cfg: Config) {
     const { p, espacio, sede } = await pedidoYLugar();
     document.title = `Comodato ${codigoCorto(p.numero)}`;
-    const texto = completarComodato(cfg, p, espacio, sede, hoyInput());
+    const ayudaPedido = await pb.send<Ayuda>(`/api/espacios/pedidos/${p.id}/ayuda`, { method: "GET", requestKey: null });
+    const texto = completarComodato(cfg, p, espacio, sede, hoyInput(), ayudaPedido.inventariables);
     const [titulo, ...resto] = texto.split("\n");
     hoja.innerHTML = `${membrete(cfg, `Pedido ${codigoCorto(p.numero)}`)}
       <div class="cuerpo" contenteditable="true" spellcheck="false"><h1>${esc(titulo)}</h1>${resto

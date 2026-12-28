@@ -20,12 +20,12 @@ import AppLayout from "../../../layouts/AppLayout.astro";
   import { requiereSesion, puedeGestionar, esDireccion, usuarioActual, veTodo, puedeCargar, esResponsable } from "../../../lib/auth";
   import { aviso, esc, enlace, fecha, hoyInput, mensajeDeError, momentoLocal, montoARS } from "../../../lib/ui";
   import {
-    ESTADOS, PASOS, REABRIR, CONFIRMADOS, TIPOS_EVENTO, ESTADOS_TAREA, casillas, catalogoNecesidades, codigoCorto, nombreDe, opciones, opcionesHora, pillEstado, porDecidir,
+    ESTADOS, PASOS, REABRIR, CONFIRMADOS, DIAS, TIPOS_EVENTO, ESTADOS_TAREA, casillas, catalogoNecesidades, codigoCorto, nombreDe, opciones, opcionesHora, pillEstado, porDecidir,
   } from "../../../lib/catalogos";
   import { configuracion, listaEspacios, listaSedes, listaUsuarios, nombreEspacio, nombrePersona } from "../../../lib/datos";
   import { cuando, enlaceCorreo, enlaceLlamar, enlaceWhatsApp, mensajeTaller, type Datos } from "../../../lib/mensajes";
-  import { contraDefinida, faltaParaCompletar, textoPlazo, urgenciaDe } from "../../../lib/alertas";
-  import { enPalabras, faltan, itemDe, ordenar, proponer, referencia, totalDe } from "../../../lib/contraprestacion";
+  import { contraDefinida, diaEnCatamarca, faltaParaCompletar, textoPlazo, urgenciaDe } from "../../../lib/alertas";
+  import { enPalabras, faltan, itemDe, ordenar, porcentajeDe, proponer, referencia, totalDe, type Comprometido } from "../../../lib/contraprestacion";
   import { abrirModal, campo, confirmar, valores } from "../../../lib/modal";
   import { modalTarea } from "../../../lib/modales";
 
@@ -96,7 +96,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     } else if (a === "inviable") {
       const confirmado = CONFIRMADOS.includes(p.estado);
       abrirModal({
-        titulo: confirmado ? "El evento no se hace" : "No se puede hacer",
+        titulo: p.estado === "finalizado" ? "El evento no se hizo" : confirmado ? "El evento no se hace" : "No se puede hacer",
         textoGuardar: "Marcar inviable",
         ancho: "chico",
         cuerpo: `<p class="nota" style="margin-top:0">A la institución no se le escribe nada: se la llama por teléfono. Lo que anotes acá lo ve solo el equipo.</p>
@@ -128,7 +128,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     const NOMBRE: Partial<Record<EstadoPedido, string>> = {
       evaluacion: "Empezar a evaluar",
       aprobado: "Aprobar",
-      inviable: CONFIRMADOS.includes(p.estado) ? "No se hace" : "No se puede",
+      inviable: p.estado === "finalizado" ? "No se hizo" : CONFIRMADOS.includes(p.estado) ? "No se hace" : "No se puede",
       completado: "Completar",
       pendiente: "Volver a pendiente",
     };
@@ -163,6 +163,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     const destacar = porDecidir(p.estado) || (p.estado === "inviable" && !p.avisado && !p.se_bajo);
     const llamar = enlaceLlamar(p.solicitante_telefono);
     const deudas = ayuda?.antecedentes.deudas ?? [];
+    const notasLugar = [espacioActual()?.notas, espacioActual()?.expand?.sede?.notas].filter(Boolean).join(" ");
     const botones: string[] = [];
     if (g) {
       if (p.estado === "inviable" && !p.se_bajo) {
@@ -189,6 +190,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
             : ""
       }
       ${interno}
+      ${notasLugar && g && porDecidir(p.estado) ? `<p class="nota"><b>Sobre el lugar:</b> ${esc(notasLugar)}</p>` : ""}
       ${botones.length ? `<div class="caja-botones">${botones.join("")}</div>` : ""}
       ${
         g && (porDecidir(p.estado) || p.estado === "aprobado")
@@ -230,12 +232,14 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     );
     filas.push(
       filaControl({
-        hecho: !!p.seguro_presentado,
-        nombre: p.riesgo ? "Seguros presentados (hay actividad de riesgo)" : "Seguro presentado",
-        detalle: p.seguro_presentado
+        hecho: !!p.seguro_presentado || !!p.seguro_no_va,
+        nombre: p.seguro_no_va ? "Sin seguro" : p.riesgo ? "Seguros presentados (hay actividad de riesgo)" : "Seguro presentado",
+        detalle: p.seguro_no_va
+          ? `No corresponde${p.seguro_detalle ? ": " + esc(p.seguro_detalle) : ""}`
+          : p.seguro_presentado
           ? `el ${esc(fecha(p.seguro_presentado_en))}${p.seguro_detalle ? " · " + esc(p.seguro_detalle) : ""}`
           : `${plazo(p.seguro_vence, cfg.dias_aviso)}${p.seguro_detalle ? " · " + esc(p.seguro_detalle) : ""}`,
-        marca: "seguro_presentado",
+        marca: p.seguro_no_va ? undefined : "seguro_presentado",
         botones: g ? `<button class="btn btn-sm btn-ghost" type="button" data-editar-seguro>Datos</button>` : "",
       }),
     );
@@ -251,7 +255,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
           nombre: p.contra_exenta ? "Sin contraprestación" : "Contraprestación recibida",
           detalle: `${que}${p.contra_exenta ? "" : p.contra_entregada ? ` · recibida el ${esc(fecha(p.contra_entregada_en))}` : contraDefinida(p) ? ` · ${plazo(p.contra_entrega_vence, cfg.dias_aviso)}` : ""}`,
           marca: p.contra_exenta ? undefined : "contra_entregada",
-          botones: g ? `<button class="btn btn-sm ${contraDefinida(p) ? "btn-ghost" : "btn-primary"}" type="button" data-editar-contra>${contraDefinida(p) ? "Cambiar" : "Definir"}</button>` : "",
+          botones: g && !p.contra_entregada ? `<button class="btn btn-sm ${contraDefinida(p) ? "btn-ghost" : "btn-primary"}" type="button" data-editar-contra>${contraDefinida(p) ? "Cambiar" : "Definir"}</button>` : "",
         }),
       );
     }
@@ -267,7 +271,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
           ? yaFue
             ? "Falta anotar cómo quedó"
             : "Se anota después del evento"
-          : `${danos ? `<span class="${p.danos_resueltos ? "" : "urg-vencido"}">Con daños${p.danos_resueltos ? ", ya resueltos" : ""}: ${esc(p.devolucion_detalle)}</span>` : "En condiciones"} · ${esc(
+          : `${danos ? `<span class="${p.danos_resueltos ? "" : "urg-vencido"}">Con daños${p.danos_resueltos ? ", ya resueltos" : p.danos_vence ? `, a resolver ${esc(p.danos_vence >= hoyInput() ? "hasta el " + fecha(p.danos_vence) : textoPlazo(p.danos_vence, hoyInput()).replace("venció", "desde"))}` : ""}: ${esc(p.devolucion_detalle)}</span>` : "En condiciones"} · ${esc(
               [p.devolucion_por, fecha(p.devolucion_en)].filter(Boolean).join(", "),
             )}`,
         botones: puedeDevolver
@@ -284,9 +288,10 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     abrirModal({
       titulo: "Seguro del evento",
       ancho: "chico",
-      cuerpo: `${campo("Compañía y número de póliza", `<input name="seguro_detalle" maxlength="300" value="${esc(p.seguro_detalle ?? "")}"/>`)}
+      cuerpo: `${campo("Compañía y número de póliza", `<input name="seguro_detalle" maxlength="300" value="${esc(p.seguro_detalle ?? "")}"/>`, "Si no corresponde, anotá por qué.")}
         ${campo("Presentarlo hasta", `<input type="date" name="seguro_vence" value="${esc(p.seguro_vence ?? "")}"/>`)}
-        <label class="chk"><input type="checkbox" name="seguro_presentado" data-bool ${p.seguro_presentado ? "checked" : ""}/> Ya lo presentaron</label>`,
+        <label class="chk"><input type="checkbox" name="seguro_presentado" data-bool ${p.seguro_presentado ? "checked" : ""}/> Ya lo presentaron</label>
+        <label class="chk"><input type="checkbox" name="seguro_no_va" data-bool ${p.seguro_no_va ? "checked" : ""}/> No corresponde</label>`,
       alGuardar: async (f) => guardar(valores(f), "Seguro guardado"),
     });
   }
@@ -299,7 +304,13 @@ import AppLayout from "../../../layouts/AppLayout.astro";
           <label class="chk"><input type="radio" name="devolucion" value="bien" ${p.devolucion !== "con_danos" ? "checked" : ""}/> En condiciones</label>
           <label class="chk"><input type="radio" name="devolucion" value="con_danos" ${p.devolucion === "con_danos" ? "checked" : ""}/> Con daños o faltantes</label>
         </div>
-        ${campo("Detalle", `<textarea name="devolucion_detalle" rows="3" maxlength="1000">${esc(p.devolucion_detalle ?? "")}</textarea>`, "Si hubo daños, contá cuáles.")}`,
+        ${campo("Detalle", `<textarea name="devolucion_detalle" rows="3" maxlength="1000">${esc(p.devolucion_detalle ?? "")}</textarea>`, "Si hubo daños, contá cuáles.")}
+        <div data-danos class="hidden">${campo("Tienen que resolverlo hasta", `<input type="date" name="danos_vence" min="${esc(hoyInput())}" value="${esc(p.danos_vence ?? "")}"/>`, `Vacío: ${cfg.dias_danos} días.`)}</div>`,
+      alAbrir: (f) => {
+        const ver = () => f.querySelector("[data-danos]")!.classList.toggle("hidden", f.querySelector<HTMLInputElement>('[name="devolucion"]:checked')?.value !== "con_danos");
+        f.querySelectorAll('[name="devolucion"]').forEach((r) => r.addEventListener("change", ver));
+        ver();
+      },
       alGuardar: async (f) => {
         await pb.send(`/api/espacios/pedidos/${p.id}/devolucion`, { method: "POST", body: valores(f) });
         p = await pb.collection("esp_pedidos").getOne<Pedido>(p.id, { requestKey: null });
@@ -315,25 +326,37 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     const espacio = espacioActual();
     const sede = espacio?.sede ?? "";
     let necesidades: Necesidad[] = [];
+    const comprometido: Comprometido = new Map();
     try {
       const todas = await pb.collection("esp_necesidades").getFullList<Necesidad>({
         filter: pb.filter("cubierta = false && (sede = {:s} || sede = '')", { s: sede }), requestKey: null,
       });
       necesidades = ordenar(todas, sede);
+      // Lo que ya se le pidió a otra institución y todavía no trajo.
+      const otros = await pb.collection("esp_pedidos").getFullList<Pedido>({
+        filter: pb.filter("id != {:id} && contra_entregada = false && contra_exenta = false && (estado = 'aprobado' || estado = 'en_proceso' || estado = 'finalizado')", { id: p.id }),
+        fields: "id,numero,contra_items", requestKey: null,
+      });
+      for (const o of otros)
+        for (const i of o.contra_items ?? []) {
+          if (!i.necesidad) continue;
+          const c = comprometido.get(i.necesidad) ?? { cantidad: 0, codigos: [] };
+          comprometido.set(i.necesidad, { cantidad: c.cantidad + (i.cantidad || 1), codigos: [...c.codigos, codigoCorto(o.numero)] });
+        }
     } catch (e) {
       fallo(e);
     }
     let elegidos: ItemContra[] = (p.contra_items ?? []).map((i) => ({ ...i }));
-    const ref = referencia(p, espacio?.valor_hora, cfg.porcentaje_contra);
+    const ref = referencia(p, espacio?.valor_hora, porcentajeDe(cfg, ayuda?.institucion_tipo));
     const nombreSede = (s?: string) => (s ? (sedes.find((x) => x.id === s)?.nombre ?? "") : "Depósito central");
     abrirModal({
       titulo: "Qué se pide a cambio",
       cuerpo: `
         <p class="nota" style="margin-top:0">${
           ref
-            ? `${ref.horas} horas a ${esc(montoARS(ref.valorHora))}: ${esc(montoARS(ref.total))}. Con el ${ref.porcentaje} %, lo razonable ronda los <b>${esc(montoARS(ref.pedir))}</b>.`
+            ? `${ref.horas} horas a ${esc(montoARS(ref.valorHora))}: ${esc(montoARS(ref.total))}. Con el ${ref.porcentaje} %, ${ref.pedir ? `la referencia es <b>${esc(montoARS(ref.pedir))}</b>` : "no se pide nada"}.`
             : "Para calcular una referencia, cargá el valor por hora del espacio."
-        } La institución no lo recibe por escrito.</p>
+        }${p.cobra_entrada ? ` <b>Cobran entrada${p.valor_entrada ? ` de ${esc(montoARS(p.valor_entrada))}` : ""}</b>, para ${p.asistentes} personas.` : ""}</p>
         <label class="chk"><input type="checkbox" name="contra_exenta" data-bool ${p.contra_exenta ? "checked" : ""}/> No se pide nada (excepción)</label>
         <div data-con-contra>
           <div class="sub-titulo">Lo que falta en ${esc(espacio?.expand?.sede?.nombre ?? "la sede")} y en el depósito
@@ -363,7 +386,8 @@ import AppLayout from "../../../layouts/AppLayout.astro";
               .map((n) => {
                 const e = elegidos.find((i) => i.necesidad === n.id);
                 const pill = n.clase === "variable" ? `<span class="pill bad">Hace falta ya</span>` : `<span class="pill neutral">Prioridad ${esc((n.prioridad || "media").toLowerCase())}</span>`;
-                return fila(n.id, n.nombre, `${pill} ${esc(nombreSede(n.sede))} · faltan ${faltan(n)}${n.valor ? ` · ${esc(montoARS(n.valor))} c/u` : ""}`, e, faltan(n));
+                const ya = comprometido.get(n.id);
+                return fila(n.id, n.nombre, `${pill} ${ya ? `<span class="pill info">Pedida en ${esc(ya.codigos.join(", "))}</span> ` : ""}${esc(nombreSede(n.sede))} · faltan ${faltan(n)}${n.valor ? ` · ${esc(montoARS(n.valor))} c/u` : ""}`, e, faltan(n));
               })
               .join("") + sueltos.map((i, k) => fila(`suelto-${k}`, i.nombre, i.valor ? `${esc(montoARS(i.valor))} c/u` : "", i, 0)).join("") ||
             `<p class="nota" style="margin:0">No hay nada cargado en Necesidades. Escribilo abajo.</p>`;
@@ -390,7 +414,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
         };
         dibujarElegibles();
         f.querySelector("[data-proponer]")?.addEventListener("click", () => {
-          elegidos = proponer(necesidades, ref!.pedir, sede);
+          elegidos = proponer(necesidades, ref!.pedir, sede, comprometido);
           dibujarElegibles();
         });
         const exenta = f.elements.namedItem("contra_exenta") as HTMLInputElement;
@@ -442,7 +466,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       .map((c) => {
         const titulo = c.tipo === "bloqueo" ? `Bloqueo: ${c.titulo}` : `${codigoCorto(c.extra?.numero)} · ${c.titulo}`;
         const a = c.tipo === "pedido" ? enlace("/pedidos/ficha", { id: c.id }) : "/bloqueos/";
-        return `<a class="fila" href="${a}"><span class="txt"><b>${esc(titulo)}</b><span>${esc([c.extra?.institucion ?? c.extra?.motivo ?? "", `${fecha(c.fecha)}, ${c.desde} a ${c.hasta}`].filter(Boolean).join(" · "))}</span></span>
+        return `<a class="fila" href="${a}"><span class="txt"><b>${esc(titulo)}</b><span>${esc([c.extra?.institucion ?? c.extra?.motivo ?? "", `${fecha(c.fecha)}, ${c.desde} a ${c.hasta}`, c.extra?.recibido ? `llegó el ${fecha(c.extra.recibido)}` : ""].filter(Boolean).join(" · "))}</span></span>
           <span class="lado">${c.tipo === "pedido" && c.estado ? pillEstado(c.estado as EstadoPedido) : `<span class="pill bad">Bloqueo</span>`}</span></a>`;
       })
       .join("");
@@ -572,6 +596,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       ${dato("Correo", p.solicitante_email || "Sin correo: no le llegan los avisos automáticos")}
       ${dato("Llegó por", origen)}
       ${dato("Recibido", `${m.dia} ${m.hora}${p.dias_al_entrar !== undefined ? ` · con ${p.dias_al_entrar} días de anticipación` : ""}`)}
+      ${dato("Llegó la nota", p.recibido_el && p.recibido_el !== diaEnCatamarca(p.created) ? fecha(p.recibido_el) : "")}
       ${dato("Responder antes del", porDecidir(p.estado) ? fecha(p.responder_antes) : "")}
     </dl>
     ${
@@ -627,10 +652,12 @@ import AppLayout from "../../../layouts/AppLayout.astro";
         ${campo("Hasta", `<select name="hora_fin" required>${opcionesHora(p.hora_fin)}</select>`)}
       </div>
       <div class="opciones">
+        <label class="chk"><input type="checkbox" name="repite" data-bool ${p.dias_semana?.length ? "checked" : ""}/> Se repite cada semana</label>
         <label class="chk"><input type="checkbox" name="armado" data-bool ${p.armado ? "checked" : ""}/> Entran antes a armar</label>
         <label class="chk"><input type="checkbox" name="cobra_entrada" data-bool ${p.cobra_entrada ? "checked" : ""}/> Se cobra entrada</label>
         <label class="chk"><input type="checkbox" name="riesgo" data-bool ${p.riesgo ? "checked" : ""}/> Hay actividades de riesgo</label>
       </div>
+      <div class="opciones" data-repite>${Object.entries(DIAS).map(([k, v]) => `<label class="chk chico"><input type="checkbox" name="dias_semana" value="${k}" ${p.dias_semana?.includes(k) ? "checked" : ""}/> ${v}</label>`).join("")}</div>
       <div class="form-grid" data-armado style="margin-top:14px">
         ${campo("Día de armado", `<input type="date" name="armado_fecha" value="${esc(p.armado_fecha ?? "")}"/>`)}
         ${campo("Desde", `<select name="armado_hora_inicio">${opcionesHora(p.armado_hora_inicio)}</select>`)}
@@ -650,9 +677,10 @@ import AppLayout from "../../../layouts/AppLayout.astro";
         ${campo("Teléfono", `<input type="tel" name="solicitante_telefono" maxlength="40" value="${esc(p.solicitante_telefono ?? "")}"/>`)}
         ${campo("Correo", `<input type="email" name="solicitante_email" maxlength="150" value="${esc(p.solicitante_email ?? "")}"/>`)}
         ${campo("Cómo llegó", `<input name="pedido_por" maxlength="120" value="${esc(p.pedido_por ?? "")}"/>`)}
-      </div>`,
+      </div>
+      ${p.estado === "aprobado" ? `<div class="form-grid" style="margin-top:14px">${campo("Por qué va igual", `<input name="conflicto_motivo" maxlength="500" />`, "Solo si lo cambiás a un horario que se pisa con algo confirmado.", true)}</div>` : ""}`,
       alAbrir: (f) => {
-        for (const [casilla, sel] of [["armado", "[data-armado]"], ["cobra_entrada", "[data-entrada]"]]) {
+        for (const [casilla, sel] of [["repite", "[data-repite]"], ["armado", "[data-armado]"], ["cobra_entrada", "[data-entrada]"]]) {
           const c = f.elements.namedItem(casilla) as HTMLInputElement;
           const z = f.querySelector(sel)!;
           const ap = () => z.classList.toggle("hidden", !c.checked);
@@ -661,7 +689,11 @@ import AppLayout from "../../../layouts/AppLayout.astro";
         }
       },
       alGuardar: async (f) => {
-        const v = valores(f);
+        const { repite, ...v } = valores(f);
+        if (!repite) v.dias_semana = [];
+        else if (!(v.dias_semana as string[]).length) throw new Error("Elegí qué días se repite.");
+        // El motivo viaja solo si se pidió: mover algo aprobado es otra decisión.
+        if (!v.conflicto_motivo) delete v.conflicto_motivo;
         disp = null;
         await guardar({ ...v, asistentes: v.asistentes === "" ? 0 : Number(v.asistentes), valor_entrada: v.valor_entrada === "" ? 0 : Number(v.valor_entrada) }, "Pedido actualizado");
       },
@@ -685,7 +717,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       return await pb.send<Disponibilidad>("/api/espacios/disponibilidad", {
         method: "POST",
         body: {
-          id: p.id, espacio: p.espacio, fecha_desde: p.fecha_desde, fecha_hasta: p.fecha_hasta, hora_inicio: p.hora_inicio, hora_fin: p.hora_fin,
+          id: p.id, espacio: p.espacio, fecha_desde: p.fecha_desde, fecha_hasta: p.fecha_hasta, dias_semana: p.dias_semana ?? [], hora_inicio: p.hora_inicio, hora_fin: p.hora_fin,
           armado: p.armado, armado_fecha: p.armado_fecha, armado_hora_inicio: p.armado_hora_inicio, armado_hora_fin: p.armado_hora_fin,
         },
         requestKey: "disp",

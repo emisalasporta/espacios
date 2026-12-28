@@ -61,7 +61,7 @@ function datosDePedido(r) {
   o.codigo = P.codigoCorto(r.getInt("numero"));
   const textos = ["solicitante_nombre", "responder_antes", "convenio_vence", "seguro_vence", "contra_entrega_vence"];
   for (let i = 0; i < textos.length; i++) o[textos[i]] = r.getString(textos[i]);
-  const marcas = ["convenio_firmado", "seguro_presentado", "contra_exenta", "contra_entregada", "riesgo"];
+  const marcas = ["convenio_firmado", "seguro_presentado", "seguro_no_va", "contra_exenta", "contra_entregada", "riesgo"];
   for (let i = 0; i < marcas.length; i++) o[marcas[i]] = r.getBool(marcas[i]);
   o.asistentes = r.getInt("asistentes");
   return o;
@@ -97,16 +97,16 @@ function mensajeActual(app, r) {
   return M.institucion(datosDePedido(r), contexto(app, r, cfg));
 }
 
-/** Correo automático a la institución: al entrar, al evaluar y al aprobar. */
-function avisarInstitucion(app, r) {
+/** Correo automático a la institución: al entrar, al evaluar, al aprobar y si cambia algo ya aprobado. */
+function avisarInstitucion(app, r, cambio) {
   const e = r.getString("estado");
   if (["pendiente", "evaluacion", "aprobado"].indexOf(e) < 0) return null;
-  const m = mensajeActual(app, r);
+  const m = M.institucion(datosDePedido(r), Object.assign(contexto(app, r, P.config(app)), { cambio: !!cambio }));
   if (!m) return null;
   return encolar(app, { pedido: r.id, tipo: e, para: r.getString("solicitante_email"), asunto: m.asunto, texto: m.texto });
 }
 
-/** Correo interno: entró un pedido por el formulario. */
+/** Correo interno: entró un pedido (por el formulario o por la mesa). */
 function avisarEquipo(app, r) {
   const cfg = P.config(app);
   if (!cfg.correo_avisos) return null;
@@ -132,6 +132,19 @@ function aHtml(texto) {
   );
 }
 
+/** El pedido cambió de estado mientras el correo esperaba: ya no hay que mandarlo. */
+function yaNoVa(app, c) {
+  const tipo = c.getString("tipo");
+  if (!c.getString("pedido") || ["pendiente", "evaluacion", "aprobado"].indexOf(tipo) < 0) return false;
+  try {
+    const e = app.findRecordById("esp_pedidos", c.getString("pedido")).getString("estado");
+    if (e === "inviable") return true;
+    return tipo === "aprobado" ? P.CONFIRMADOS.indexOf(e) < 0 : P.CONFIRMADOS.indexOf(e) >= 0;
+  } catch (_) {
+    return true;
+  }
+}
+
 /** Manda lo que está en la cola. Lo llama la tarea de cada minuto. */
 function despachar(app) {
   if (!activo(app)) return 0;
@@ -140,6 +153,10 @@ function despachar(app) {
   let mandados = 0;
   for (let i = 0; i < cola.length; i++) {
     const c = cola[i];
+    if (yaNoVa(app, c)) {
+      app.delete(c);
+      continue;
+    }
     try {
       const msg = new MailerMessage({
         from: { address: s.meta.senderAddress, name: s.meta.senderName },

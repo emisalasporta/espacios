@@ -9,7 +9,7 @@
  */
 import { pb, type Disponibilidad, type Institucion, type OpcionNecesidad } from "./pocketbase";
 import {
-  casillas, catalogoNecesidades, codigoCorto, nombreDe, opciones, opcionesHora, CARACTERISTICAS, TIPOS_EVENTO, TIPOS_INSTITUCION, TIPOS_ESPACIO,
+  casillas, catalogoNecesidades, codigoCorto, nombreDe, opciones, opcionesHora, CARACTERISTICAS, DIAS, TIPOS_EVENTO, TIPOS_INSTITUCION, TIPOS_ESPACIO,
 } from "./catalogos";
 import { esc, fecha, mensajeDeError } from "./ui";
 
@@ -40,6 +40,7 @@ export function cuerpoDelFormulario(form: HTMLFormElement): Record<string, unkno
   const fd = new FormData(form);
   const t = (k: string) => String(fd.get(k) ?? "").trim();
   const variosDias = fd.get("varios_dias") === "si";
+  const repite = fd.get("se_repite") === "si";
   const armado = fd.get("armado") === "si";
   const cuerpo: Record<string, unknown> = {
     institucion_nombre: t("institucion_nombre"),
@@ -53,7 +54,9 @@ export function cuerpoDelFormulario(form: HTMLFormElement): Record<string, unkno
     descripcion: t("descripcion"),
     espacio: t("espacio"),
     fecha_desde: t("fecha_desde"),
-    fecha_hasta: variosDias ? t("fecha_hasta") : t("fecha_desde"),
+    fecha_hasta: repite ? t("repite_hasta") : variosDias ? t("fecha_hasta") : t("fecha_desde"),
+    se_repite: repite,
+    dias_semana: repite ? fd.getAll("dias_semana").map(String) : [],
     hora_inicio: t("hora_inicio"),
     hora_fin: t("hora_fin"),
     armado,
@@ -72,6 +75,7 @@ export function cuerpoDelFormulario(form: HTMLFormElement): Record<string, unkno
   };
   if (t("institucion")) cuerpo.institucion = t("institucion");
   if (t("pedido_por")) cuerpo.pedido_por = t("pedido_por");
+  if (t("recibido_el")) cuerpo.recibido_el = t("recibido_el");
   return cuerpo;
 }
 
@@ -82,12 +86,14 @@ export function consultaDisponibilidad(c: Record<string, unknown>): Record<strin
   if (!c.espacio || !fecha.test(String(c.fecha_desde)) || !fecha.test(String(c.fecha_hasta))) return null;
   if (!hora.test(String(c.hora_inicio)) || !hora.test(String(c.hora_fin))) return null;
   if (String(c.hora_fin) <= String(c.hora_inicio)) return null;
+  if (c.se_repite && !(c.dias_semana as string[]).length) return null;
   if (c.armado && (!fecha.test(String(c.armado_fecha)) || !hora.test(String(c.armado_hora_inicio)) || !hora.test(String(c.armado_hora_fin))))
     return null;
   return {
     espacio: c.espacio,
     fecha_desde: c.fecha_desde,
     fecha_hasta: c.fecha_hasta,
+    dias_semana: c.dias_semana ?? [],
     hora_inicio: c.hora_inicio,
     hora_fin: c.hora_fin,
     armado: c.armado,
@@ -170,10 +176,16 @@ export function htmlFormulario(datos: DatosFormulario, modo: Modo): string {
     </div>
     <div class="opciones">
       <label class="chk"><input type="checkbox" name="varios_dias" value="si" /> Dura más de un día</label>
+      <label class="chk"><input type="checkbox" name="se_repite" value="si" /> Se repite cada semana</label>
       <label class="chk"><input type="checkbox" name="armado" value="si" /> Necesitamos entrar antes a armar</label>
     </div>
     <div class="form-grid tres hidden" data-varios-dias>
       ${campo("Último día", `<input type="date" name="fecha_hasta" min="${esc(minimo)}" />`, "Mismo horario cada día.")}
+    </div>
+    <div class="hidden" data-repite>
+      <div class="sub-titulo">Qué días</div>
+      <div class="opciones" style="margin-top:0">${Object.entries(DIAS).map(([k, v]) => `<label class="chk chico"><input type="checkbox" name="dias_semana" value="${k}" /> ${v}</label>`).join("")}</div>
+      <div class="form-grid tres" style="margin-top:14px">${campo("Hasta el día", `<input type="date" name="repite_hasta" min="${esc(minimo)}" />`, "Hasta un año.")}</div>
     </div>
     <div class="form-grid tres hidden" data-armado>
       ${campo("Día de armado", `<input type="date" name="armado_fecha" min="${esc(minimo)}" />`)}
@@ -216,6 +228,7 @@ export function htmlFormulario(datos: DatosFormulario, modo: Modo): string {
       ${campo("Cargo", `<input name="solicitante_cargo" maxlength="120" />`, "Opcional.")}
       ${campo("Teléfono", `<input type="tel" name="solicitante_telefono" required maxlength="40" autocomplete="tel" placeholder="Con código de área" />`)}
       ${campo("Correo", `<input type="email" name="solicitante_email" ${equipo ? "" : "required"} maxlength="150" autocomplete="email" />`, equipo ? "Pedíselo: ahí le llegan los avisos." : "Ahí te contamos cómo va el pedido.")}
+      ${equipo ? campo("Cuándo llegó la nota", `<input type="date" name="recibido_el" value="${esc(datos.hoy)}" max="${esc(datos.hoy)}" />`, "De ahí corren los plazos.") : ""}
       ${equipo ? campo("Cómo llegó", `<input name="pedido_por" maxlength="120" placeholder="Ej.: nota en mesa de entrada, lo pidió el secretario" />`, "Opcional. Queda anotado.") : ""}
       ${equipo ? campo("Nota en papel", `<input type="file" name="nota" accept="application/pdf,image/jpeg,image/png,image/webp" multiple />`, "Una foto o el escaneo, hasta 5 archivos.") : ""}
     </div>
@@ -314,9 +327,34 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
     aplicar();
   };
   alternar("varios_dias", "[data-varios-dias]");
+  alternar("se_repite", "[data-repite]", false);
   alternar("armado", "[data-armado]");
   alternar("cobra_entrada", "[data-entrada]", false);
   alternar("riesgo", "[data-riesgo]", false);
+
+  // «Más de un día» y «cada semana» son cosas distintas: prender una apaga la otra.
+  const casilla = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+  const deRepetir = () => {
+    const si = casilla("se_repite").checked;
+    casilla("repite_hasta").required = si;
+    if (!si) return;
+    // El día de la primera fecha viene marcado.
+    const f = casilla("fecha_desde").value;
+    if (f) {
+      const d = ["dom", "lun", "mar", "mie", "jue", "vie", "sab"][new Date(f + "T12:00:00Z").getUTCDay()];
+      form.querySelector<HTMLInputElement>(`[name="dias_semana"][value="${d}"]`)!.checked = true;
+    }
+  };
+  for (const [a, b] of [["varios_dias", "se_repite"], ["se_repite", "varios_dias"]]) {
+    casilla(a).addEventListener("change", () => {
+      if (casilla(a).checked && casilla(b).checked) {
+        casilla(b).checked = false;
+        casilla(b).dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      deRepetir();
+    });
+  }
+  casilla("fecha_desde").addEventListener("change", deRepetir);
 
   // La hora de fin empieza sugerida dos horas después de la de inicio.
   const enlazarHoras = (de: string, a: string) => {
@@ -336,6 +374,7 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
   desde.addEventListener("change", () => {
     const hasta = form.elements.namedItem("fecha_hasta") as HTMLInputElement;
     hasta.min = desde.value || datos.hoy;
+    casilla("repite_hasta").min = desde.value || datos.hoy;
     const arm = form.elements.namedItem("armado_fecha") as HTMLInputElement;
     if (desde.value) arm.max = desde.value;
     if (!arm.value && desde.value) arm.value = desde.value;
@@ -380,7 +419,7 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
   }
   form.addEventListener("change", (e) => {
     const n = (e.target as HTMLInputElement)?.name;
-    if (["fecha_desde", "fecha_hasta", "hora_inicio", "hora_fin", "armado_fecha", "armado_hora_inicio", "armado_hora_fin"].includes(n))
+    if (["fecha_desde", "fecha_hasta", "hora_inicio", "hora_fin", "armado_fecha", "armado_hora_inicio", "armado_hora_fin", "dias_semana", "repite_hasta"].includes(n))
       consultar();
   });
 }

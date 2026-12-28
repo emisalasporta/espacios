@@ -71,7 +71,8 @@ function recibir(app, r) {
   const l = P.lugarDe(app, r.getString("espacio"));
   let items = P.itemsLimpios(r.get("contra_items"));
   const detalle = P.texto(r.getString("contra_detalle"), 150);
-  if (!items.length && detalle) items = [{ necesidad: "", sede: l.sede_id, nombre: detalle, cantidad: 1, valor: r.getFloat("contra_valor"), inventariable: false, codigo: "" }];
+  // Lo escrito a mano también se anota, junto con lo elegido de la lista.
+  if (detalle) items = items.concat([{ necesidad: "", sede: l.sede_id, nombre: detalle, cantidad: 1, valor: items.length ? 0 : r.getFloat("contra_valor"), inventariable: false, codigo: "" }]);
   const col = app.findCollectionByNameOrId("esp_recibidos");
   for (let i = 0; i < items.length; i++) {
     const x = items[i];

@@ -25,7 +25,7 @@ import AppLayout from "../layouts/AppLayout.astro";
   import {
     paraResponder, faltaAvisar, faltaLlamar, comodatosPorFirmar, segurosPorPresentar, contraPorEntregar, contraDefinida, faltaParaCompletar, porCerrar, proximos, tareasAbiertas, textoPlazo, sumarDias, type Alerta,
   } from "../lib/alertas";
-  import { diaCorto } from "../lib/mensajes";
+  import { diaCorto, diaDeLista } from "../lib/mensajes";
 
   const zona = document.getElementById("paneles")!;
   const alDia = document.getElementById("al-dia")!;
@@ -36,7 +36,7 @@ import AppLayout from "../layouts/AppLayout.astro";
   function fila(p: Pedido, espacios: Espacio[], lado: string): string {
     return `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}">
       <span class="n">${codigoCorto(p.numero)}</span>
-      <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(p.institucion_nombre)} · ${esc(nombreEspacio(espacios, p.espacio, false))} · ${esc(diaCorto(p.fecha_desde))}</span></span>
+      <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(p.institucion_nombre)} · ${esc(nombreEspacio(espacios, p.espacio, false))} · ${esc(diaDeLista(p))}</span></span>
       <span class="lado">${lado}</span>
     </a>`;
   }
@@ -123,7 +123,7 @@ import AppLayout from "../layouts/AppLayout.astro";
         { titulo: "Falta definir qué se pide", filas: definir.map((p) => fila(p, espacios, "")), siVacio: "" },
         { titulo: "Seguros que vencen", filas: seguros.map((a) => filaAlerta(a, hoy, espacios)), alerta: apura(seguros), siVacio: "seguros" },
         { titulo: "Contraprestaciones que faltan", filas: entregas.map((a) => filaAlerta(a, hoy, espacios)), alerta: apura(entregas), siVacio: "contraprestaciones" },
-        { titulo: "Eventos para cerrar", filas: cerrar.map((p) => fila(p, espacios, `<span>${esc(faltaParaCompletar(p).length ? "falta " + faltaParaCompletar(p)[0] : "ya se puede completar")}</span>`)), siVacio: "" },
+        { titulo: "Eventos para cerrar", filas: cerrar.map((p) => fila(p, espacios, `<span>${esc(p.danos_vence && !p.danos_resueltos ? `daños: ${textoPlazo(p.danos_vence, hoy)}` : faltaParaCompletar(p).length ? "falta " + faltaParaCompletar(p)[0] : "ya se puede completar")}</span>`)), siVacio: "" },
         { titulo: "Esta semana", filas: semana.map((p) => fila(p, espacios, `<span>${esc(p.hora_inicio)} a ${esc(p.hora_fin)}</span>`)), siVacio: "" },
         {
           titulo: "Tareas mías y sin asignar",

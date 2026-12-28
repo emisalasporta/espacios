@@ -167,6 +167,35 @@ test("Formulario público: una institución pide un espacio y recibe su enlace",
   p.cerrar();
 });
 
+test("Formulario público: se puede pedir algo que se repite cada semana", async () => {
+  const p = await pagina("/pedir/", null, (p) => !p.$("#zonaFormulario").classList.contains("hidden"), "formulario listo");
+  const f = p.$("#formPedido");
+  let ini = dentroDe(75);
+  while (A.diaSemana(ini) !== "mie") ini = A.sumarDias(ini, 1);
+  p.completar(f, {
+    institucion_nombre: "Liga del Valle", institucion_tipo: "liga_federacion", solicitante_nombre: "Raúl Vera", solicitante_telefono: "3834222333", solicitante_email: "raul@liga.test",
+    titulo: "Partidos nocturnos", tipo_evento: "deportivo", espacio: ids.sum, fecha_desde: ini, hora_inicio: "20:00", asistentes: "40", varios_dias: true, acepta_condiciones: true,
+  });
+  assert.equal(f.elements.namedItem("hora_fin").value, "22:00", "sugiere dos horas");
+  p.completar(f, { se_repite: true });
+  assert.ok(!f.elements.namedItem("varios_dias").checked, "una cosa apaga la otra");
+  assert.ok(f.querySelector('[name="dias_semana"][value="mie"]').checked, "viene marcado el día de la primera fecha");
+  p.enviar(f);
+  await p.esperar(() => !p.$("#errorPedido").classList.contains("hidden"), 3000, "pide hasta cuándo");
+  p.completar(f, { repite_hasta: A.sumarDias(ini, 100) });
+  p.enviar(f);
+  await p.esperar(() => !p.$("#zonaListo").classList.contains("hidden"), 6000, "pedido enviado");
+  const cod = new URL(p.$("#enlace").textContent).searchParams.get("c");
+  sinErrores(p);
+  p.cerrar();
+  const s = await pagina(`/seguimiento/?c=${cod}`, null, (p) => p.texto("main").includes("Partidos nocturnos"));
+  assert.match(s.texto("main"), /los miércoles, del miércoles/);
+  s.cerrar();
+  // Se borra para no mezclarlo con lo que sigue.
+  const l = await srv.api("GET", `/api/collections/esp_pedidos/records?filter=${encodeURIComponent(`codigo='${cod}'`)}`, { token: admin.token });
+  await srv.api("DELETE", `/api/collections/esp_pedidos/records/${l.datos.items[0].id}`, { token: admin.token });
+});
+
 test("Seguimiento público: muestra el pedido recibido", async () => {
   const p = await pagina(`/seguimiento/?c=${ids.codigo}`, null, (p) => p.texto("main").includes("Torneo de vóley infantil"));
   assert.match(p.texto("main"), /Recibido/);
@@ -365,12 +394,12 @@ test("Calendario: el evento aprobado aparece en su día, con detalle", async () 
   p.clic(`[data-dia="${dia}"]`);
   await p.esperar(() => p.texto("#detalle").includes("Torneo de vóley infantil"), 3000, "detalle del día");
   assert.match(p.texto("#detalle"), /Aprobado/);
-  // Las actividades fijas aparecen solo si se piden.
-  assert.doesNotMatch(p.texto("#detalle"), /Escuela de vóley/);
+  // Las actividades fijas se ven de entrada (si no, parece libre) y se pueden esconder.
+  assert.match(p.texto("#detalle"), /Escuela de vóley/);
   const c = p.$("#ver-actividades");
-  c.checked = true;
+  c.checked = false;
   c.dispatchEvent(new p.window.Event("change"));
-  await p.esperar(() => p.texto("#detalle").includes("Escuela de vóley"), 3000, "actividades visibles");
+  await p.esperar(() => !p.texto("#detalle").includes("Escuela de vóley"), 3000, "actividades escondidas");
   // Mes siguiente y vuelta.
   p.clic("#despues");
   await pausa(300);

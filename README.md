@@ -38,8 +38,13 @@ servidor igual no dejaría hacer.
 `pendiente` → `en evaluación` → `aprobado` → `en proceso` → `finalizado` → `completado`
 (o `inviable`, desde cualquiera antes de terminar). «En proceso» y «finalizado»
 los pone el sistema según la fecha; «completado» lo marca una persona cuando
-recibieron la contraprestación y el espacio volvió en condiciones. Reabrir es
+está firmado el comodato, presentado el seguro (o anotado que no corresponde),
+recibida la contraprestación y el espacio volvió en condiciones. Reabrir es
 solo para la dirección.
+
+Un pedido puede ser de un día, de varios corridos (`fecha_desde` a
+`fecha_hasta`) o repetirse cada semana en los días de `dias_semana`. Los plazos
+corren desde que llegó la nota (`recibido_el`).
 
 Reglas que no se rompen (hay pruebas que las cuidan):
 

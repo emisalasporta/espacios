@@ -3,17 +3,18 @@
  * puede pedir a cambio y una propuesta para no arrancar de cero. La decisión
  * siempre es del equipo. Funciones puras: se prueban sin pantalla.
  */
-import type { ItemContra, Necesidad, Pedido } from "./pocketbase";
-import { diasEntre } from "./alertas";
+import type { Config, ItemContra, Necesidad, Pedido } from "./pocketbase";
+import { diasDe } from "./alertas";
 
 /** Horas totales del evento (sin contar el armado). */
-export function horasDe(p: Pick<Pedido, "fecha_desde" | "fecha_hasta" | "hora_inicio" | "hora_fin">): number {
+type Fechas = Pick<Pedido, "fecha_desde" | "fecha_hasta" | "hora_inicio" | "hora_fin" | "dias_semana">;
+export function horasDe(p: Fechas): number {
   const m = (h: string) => {
     const [a, b] = h.split(":").map(Number);
     return a * 60 + b;
   };
   const porDia = Math.max(0, m(p.hora_fin) - m(p.hora_inicio)) / 60;
-  const dias = diasEntre(p.fecha_desde, p.fecha_hasta || p.fecha_desde) + 1;
+  const dias = diasDe(p).length;
   return Math.round(porDia * dias * 10) / 10;
 }
 
@@ -21,7 +22,7 @@ export type Referencia = { horas: number; valorHora: number; total: number; porc
 
 /** Lo que costaría alquilarlo y qué parte se pide a cambio. null si falta el valor por hora. */
 export function referencia(
-  p: Pick<Pedido, "fecha_desde" | "fecha_hasta" | "hora_inicio" | "hora_fin">,
+  p: Fechas,
   valorHora: number | undefined,
   porcentaje: number,
 ): Referencia | null {
@@ -31,9 +32,17 @@ export function referencia(
   return { horas, valorHora, total, porcentaje, pedir: Math.round((total * porcentaje) / 100) };
 }
 
+/** Qué parte se pide según quién es: el porcentaje de su tipo o el general. */
+export function porcentajeDe(cfg: Pick<Config, "porcentaje_contra" | "porcentajes_contra">, tipo: string | undefined): number {
+  return cfg.porcentajes_contra?.[tipo ?? ""] ?? cfg.porcentaje_contra;
+}
+
 export function totalDe(items: ItemContra[]): number {
   return items.reduce((t, i) => t + (i.valor ?? 0) * (i.cantidad || 1), 0);
 }
+
+/** Lo que ya se le pidió a otros y todavía no trajeron: necesidad → cantidad y códigos. */
+export type Comprometido = Map<string, { cantidad: number; codigos: string[] }>;
 
 /** Cuánto falta todavía de una necesidad. */
 export function faltan(n: Necesidad): number {
@@ -65,13 +74,15 @@ export function itemDe(n: Necesidad, cantidad: number): ItemContra {
  * Una propuesta que se acerque al valor de referencia sin pasarse: recorre las
  * necesidades en orden y suma lo que entra. Si nada entra, propone lo primero.
  */
-export function proponer(lista: Necesidad[], pedir: number, sede = ""): ItemContra[] {
-  const orden = ordenar(lista.filter((n) => !n.cubierta && faltan(n) > 0), sede);
+export function proponer(lista: Necesidad[], pedir: number, sede = "", comprometido: Comprometido = new Map()): ItemContra[] {
+  // Lo que ya se le pidió a otro no se vuelve a proponer (lo fijo se consume siempre).
+  const libre = (n: Necesidad) => (n.clase === "fija" ? faltan(n) : Math.max(0, faltan(n) - (comprometido.get(n.id)?.cantidad ?? 0)));
+  const orden = ordenar(lista.filter((n) => !n.cubierta && libre(n) > 0), sede);
   const salida: ItemContra[] = [];
   let resto = pedir;
   for (const n of orden) {
     if (!n.valor) continue;
-    const cantidad = Math.min(faltan(n), Math.floor(resto / n.valor));
+    const cantidad = Math.min(libre(n), Math.floor(resto / n.valor));
     if (cantidad < 1) continue;
     salida.push(itemDe(n, cantidad));
     resto -= cantidad * n.valor;

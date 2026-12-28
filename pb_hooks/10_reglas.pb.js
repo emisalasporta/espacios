@@ -167,6 +167,14 @@ onRecordUpdateRequest((e) => {
       console.log("[pedidos] no se pudieron crear las tareas — " + err);
     }
   }
+  if (info.movido || (info.cambioEstado && info.a === "inviable")) {
+    try {
+      if (info.movido) P.moverTareas(e.app, e.record, info.diaAntes);
+      else P.soltarTareas(e.app, e.record);
+    } catch (err) {
+      console.log("[pedidos] no se pudieron acomodar las tareas — " + err);
+    }
+  }
   if (info.entrego) {
     try {
       require(`${__hooks}/lib_ciclo.js`).recibir(e.app, e.record);
@@ -174,9 +182,9 @@ onRecordUpdateRequest((e) => {
       console.log("[ciclo] no se pudo anotar lo recibido — " + err);
     }
   }
-  if (info.cambioEstado && (info.a === "evaluacion" || info.a === "aprobado") && info.de !== "aprobado") {
+  if (info.movido || (info.cambioEstado && (info.a === "evaluacion" || info.a === "aprobado") && info.de !== "aprobado")) {
     try {
-      require(`${__hooks}/lib_correos.js`).avisarInstitucion(e.app, e.record);
+      require(`${__hooks}/lib_correos.js`).avisarInstitucion(e.app, e.record, info.movido);
     } catch (err) {
       console.log("[correo] no se pudo preparar el aviso — " + err);
     }
@@ -197,11 +205,13 @@ onRecordEnrich((e) => {
   const ocultos = {
     esp_pedidos: ["notas_internas", "motivo", "alternativa", "conflicto_motivo", "contra_valor", "contra_exenta_motivo", "contra_exenta_pedida_por"],
     esp_instituciones: ["notas"],
+    esp_espacios: ["valor_hora", "notas"],
+    esp_sedes: ["notas"],
   }[e.record.collection().name] || [];
   for (let i = 0; i < ocultos.length; i++) e.record.hide(ocultos[i]);
   if (rol === "mesa" && e.record.collection().name === "esp_pedidos")
     e.record.hide("contra_detalle", "contra_items", "contra_exenta", "contra_entregada", "contra_entregada_en", "contra_entrega_vence");
-}, "esp_pedidos", "esp_instituciones");
+}, "esp_pedidos", "esp_instituciones", "esp_espacios", "esp_sedes");
 
 /* ───────── Necesidades ───────── */
 
@@ -213,6 +223,16 @@ onRecordUpdateRequest((e) => {
   require(`${__hooks}/lib_reglas.js`).necesidad(e.app, e.auth, e.record);
   e.next();
 }, "esp_necesidades");
+
+/* ───────── Lo recibido: solo se completa el número de inventario ───────── */
+
+onRecordUpdateRequest((e) => {
+  const antes = e.record.original();
+  const fijos = ["pedido", "necesidad", "sede", "nombre", "cantidad", "valor", "fecha", "de_quien"];
+  for (let i = 0; i < fijos.length; i++) e.record.set(fijos[i], antes.get(fijos[i]));
+  if (e.record.getString("codigo_inventario")) e.record.set("inventariable", true);
+  e.next();
+}, "esp_recibidos");
 
 /* ───────── Tareas ───────── */
 

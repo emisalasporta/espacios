@@ -11,16 +11,6 @@ const M = require(`${__hooks}/lib_mensajes.js`);
 const P = require(`${__hooks}/lib_pedidos.js`);
 const C = require(`${__hooks}/lib_correos.js`);
 
-const NOMBRE_DIA = { lun: "lunes", mar: "martes", mie: "miércoles", jue: "jueves", vie: "viernes", sab: "sábado", dom: "domingo" };
-const ORDEN_DIA = ["lun", "mar", "mie", "jue", "vie", "sab", "dom"];
-
-/** ["lun","mar","mie"] → "lunes, martes y miércoles" */
-function diasEnPalabras(dias) {
-  const l = ORDEN_DIA.filter((d) => dias.indexOf(d) >= 0).map((d) => NOMBRE_DIA[d]);
-  if (l.length < 2) return l.join("");
-  return l.slice(0, -1).join(", ") + " y " + l[l.length - 1];
-}
-
 function armar(app, desde) {
   const lunes = A.lunesDe(A.esFecha(desde) ? desde : A.hoy());
   const domingo = A.sumarDias(lunes, 6);
@@ -105,7 +95,7 @@ function textoActividades(s) {
   const l = [];
   for (let i = 0; i < s.actividades.length; i++) {
     const a = s.actividades[i];
-    let t = `- ${a.nombre}: ${diasEnPalabras(a.dias)}, ${a.desde} a ${a.hasta}, ${a.espacio}${a.responsable ? ` (${a.responsable})` : ""}.`;
+    let t = `- ${a.nombre}: ${M.diasEnPalabras(a.dias)}, ${a.desde} a ${a.hasta}, ${a.espacio}${a.responsable ? ` (${a.responsable})` : ""}.`;
     if (a.suspendida.length) t += ` Se suspende: ${a.suspendida.map(M.dia).join(", ")}.`;
     l.push(t);
   }
@@ -150,4 +140,4 @@ function mandar(app) {
   return n;
 }
 
-module.exports = { armar, mandar, diasEnPalabras };
+module.exports = { armar, mandar };

@@ -73,6 +73,24 @@ function config(r) {
   n("dias_aviso", 0, 60, "Días de aviso antes de un vencimiento");
   n("dias_seguro_antes", 0, 60, "Días antes para presentar el seguro");
   n("porcentaje_contra", 0, 100, "Porcentaje de la contraprestación");
+  n("dias_danos", 0, 90, "Días para resolver daños");
+  let pct = {};
+  try {
+    pct = JSON.parse(toString(r.get("porcentajes_contra")) || "{}") || {};
+  } catch (_) {
+    pct = {};
+  }
+  const pctLimpio = {};
+  for (const k in pct) {
+    if (pct[k] === "" || pct[k] === null || pct[k] === undefined) continue;
+    const v = Number(pct[k]);
+    if (!isFinite(v) || v < 0 || v > 100) {
+      err.push("Los porcentajes van de 0 a 100.");
+      break;
+    }
+    pctLimpio[String(k).slice(0, 40)] = Math.round(v);
+  }
+  r.set("porcentajes_contra", pctLimpio);
   let nec = [];
   try {
     nec = JSON.parse(toString(r.get("necesidades")) || "[]");

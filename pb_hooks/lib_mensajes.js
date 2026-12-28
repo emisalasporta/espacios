@@ -21,7 +21,23 @@ function dia(f) {
   return DIAS[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()] + " " + dos(p[2]) + "/" + dos(p[1]);
 }
 
+const NOMBRE_DIA = { lun: "lunes", mar: "martes", mie: "miércoles", jue: "jueves", vie: "viernes", sab: "sábado", dom: "domingo" };
+const ORDEN_DIA = ["lun", "mar", "mie", "jue", "vie", "sab", "dom"];
+
+/** ["lun","mar","mie"] → "lunes, martes y miércoles" */
+function diasEnPalabras(dias) {
+  const l = ORDEN_DIA.filter((d) => dias.indexOf(d) >= 0).map((d) => NOMBRE_DIA[d]);
+  if (l.length < 2) return l.join("");
+  return l.slice(0, -1).join(", ") + " y " + l[l.length - 1];
+}
+
 function cuando(p) {
+  if (Array.isArray(p.dias_semana) && p.dias_semana.length) {
+    const cuales = p.dias_semana.map((d) => (d === "sab" || d === "dom" ? NOMBRE_DIA[d] + "s" : NOMBRE_DIA[d]));
+    const orden = ORDEN_DIA.map((d) => p.dias_semana.indexOf(d)).filter((i) => i >= 0).map((i) => cuales[i]);
+    const lista = orden.length < 2 ? orden.join("") : orden.slice(0, -1).join(", ") + " y " + orden[orden.length - 1];
+    return "los " + lista + ", del " + dia(p.fecha_desde) + " al " + dia(p.fecha_hasta) + ", de " + p.hora_inicio + " a " + p.hora_fin;
+  }
   const dias = !p.fecha_hasta || p.fecha_hasta === p.fecha_desde ? "el " + dia(p.fecha_desde) : "del " + dia(p.fecha_desde) + " al " + dia(p.fecha_hasta);
   return dias + ", de " + p.hora_inicio + " a " + p.hora_fin;
 }
@@ -59,17 +75,17 @@ function institucion(p, d) {
     partes.push("Ya estamos evaluando tu pedido " + p.codigo + ": " + quees);
     partes.push(p.responder_antes ? "Te respondemos antes del " + dia(p.responder_antes) + "." : "Te respondemos apenas lo tengamos resuelto.");
   } else if (p.estado === "aprobado") {
-    asunto = "Tu pedido " + p.codigo + " está aprobado";
-    partes.push("Tu pedido " + p.codigo + " está aprobado: " + quees);
+    asunto = d.cambio ? "Cambió tu pedido " + p.codigo : "Tu pedido " + p.codigo + " está aprobado";
+    partes.push((d.cambio ? "Tu pedido " + p.codigo + " sigue aprobado, con cambios. Queda así: " : "Tu pedido " + p.codigo + " está aprobado: ") + quees);
     const falta = [];
     if (!p.convenio_firmado) {
       falta.push(
         "Firmar el comodato" + (p.convenio_vence ? " hasta el " + dia(p.convenio_vence) : "") + (d.lugar_convenio ? ", en " + d.lugar_convenio : "") + "."
       );
     }
-    if (!p.seguro_presentado) falta.push("Presentar el seguro de espectadores" + (p.riesgo ? " y el de la actividad" : "") + (p.seguro_vence ? " hasta el " + dia(p.seguro_vence) : "") + ".");
+    if (!p.seguro_presentado && !p.seguro_no_va) falta.push("Presentar el seguro de espectadores" + (p.riesgo ? " y el de la actividad" : "") + (p.seguro_vence ? " hasta el " + dia(p.seguro_vence) : "") + ".");
     if (falta.length) partes.push("Para confirmarlo falta:\n" + falta.map((x) => "- " + x).join("\n"));
-    if (!p.contra_exenta && !p.contra_entregada) partes.push("El préstamo queda sujeto a una contraprestación, que se conversa al firmar.");
+    if (!p.contra_exenta && !p.contra_entregada) partes.push("El préstamo queda sujeto a una contraprestación, que se conversa al firmar" + (p.contra_entrega_vence ? " y se cumple antes del " + dia(p.contra_entrega_vence) : "") + ".");
   } else if (p.estado === "completado") {
     asunto = "Pedido " + p.codigo + ": todo cumplido";
     partes.push("Quedó todo cumplido con tu pedido " + p.codigo + ": " + quees + " ¡Gracias!");
@@ -101,7 +117,7 @@ function pedidoNuevo(p, d) {
   return {
     asunto: "Pedido nuevo " + p.codigo + ": " + p.titulo,
     texto: [
-      "Entró un pedido por el formulario.",
+      "Entró un pedido nuevo.",
       p.titulo + "\n" + p.institucion_nombre + "\n" + lugar(d) + ", " + cuando(p) + "\n" + (p.asistentes ? p.asistentes + " personas" : ""),
       (d.se_pisa ? "Se pisa con otra actividad o pedido.\n" : "") + "Hay que responder antes del " + dia(p.responder_antes) + ".",
       d.ficha,
@@ -109,4 +125,4 @@ function pedidoNuevo(p, d) {
   };
 }
 
-module.exports = { dia, cuando, institucion, recordatorio, pedidoNuevo };
+module.exports = { dia, diasEnPalabras, cuando, institucion, recordatorio, pedidoNuevo };

@@ -44,9 +44,11 @@ import AppLayout from "../../layouts/AppLayout.astro";
     const partes: string[] = [];
     const hoy = hoyInput();
     // Lo que ya pasó y sigue abierto se muestra siempre: falta cerrarlo.
-    if (selPeriodo.value === "futuro") partes.push(pb.filter("(fecha_hasta >= {:hoy} || estado = 'finalizado')", { hoy }));
+    const buscado = buscar.value.trim();
+    // Al buscar se mira todo: también lo cerrado y lo que ya pasó.
+    if (selPeriodo.value === "futuro" && !buscado) partes.push(pb.filter("(fecha_hasta >= {:hoy} || estado = 'finalizado')", { hoy }));
     if (selEspacio.value) partes.push(pb.filter("espacio = {:e}", { e: selEspacio.value }));
-    const q = buscar.value.trim();
+    const q = buscado;
     if (q) {
       const n = Number(q.replace(/\D/g, ""));
       const texto = pb.filter(
@@ -56,7 +58,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
       partes.push(/^\s*(e|n)?\s*[-°]?\s*\d+\s*$/i.test(q) && n ? `(${texto} || numero = ${n})` : `(${texto})`);
     }
     const g = GRUPOS[grupo];
-    if (conGrupo && g?.estados.length) partes.push("(" + g.estados.map((e) => `estado = "${e}"`).join(" || ") + ")");
+    if (conGrupo && g?.estados.length && !buscado) partes.push("(" + g.estados.map((e) => `estado = "${e}"`).join(" || ") + ")");
     return partes.join(" && ");
   }
 
@@ -68,6 +70,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     const c: Record<string, number> = { todos: todos.length };
     for (const p of todos) c[p.estado] = (c[p.estado] ?? 0) + 1;
     c.abiertos = GRUPOS.abiertos.estados.reduce((t, e) => t + (c[e] ?? 0), 0);
+    filtros.classList.toggle("hidden", !!buscar.value.trim());
     filtros.innerHTML = Object.entries(GRUPOS)
       // Los estados vacíos no ocupan lugar.
       .filter(([k]) => k === "abiertos" || k === "todos" || k === grupo || c[k])
@@ -108,7 +111,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
             <span class="lado">${pillEstado(p.estado)}${marcas}</span></a>`;
         })
         .join("");
-      if (desdeCero) lista.innerHTML = html || `<div class="vacio">No hay pedidos con estos filtros.</div>`;
+      if (desdeCero) lista.innerHTML = html || `<div class="vacio">${buscar.value.trim() ? "No encontramos nada con eso." : "No hay pedidos con estos filtros."}</div>`;
       else lista.insertAdjacentHTML("beforeend", html);
       botonMas.classList.toggle("hidden", res.page >= res.totalPages);
     } catch (e) {

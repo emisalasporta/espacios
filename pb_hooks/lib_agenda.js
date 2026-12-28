@@ -120,14 +120,22 @@ function lunesDe(f) {
 
 /* ───────── Ocupaciones: cada uso concreto de un espacio en un día ───────── */
 
+/** Los días de un pedido: todos los corridos, o solo los de la semana elegidos. */
+function fechasDePedido(p) {
+  const todas = fechasDelRango(p.fecha_desde, p.fecha_hasta);
+  const dias = Array.isArray(p.dias_semana) ? p.dias_semana : [];
+  return dias.length ? todas.filter((f) => dias.indexOf(diaSemana(f)) >= 0) : todas;
+}
+
 /**
- * Un pedido ocupa su espacio cada día de fecha_desde a fecha_hasta, en el
- * mismo horario. Si tiene día de armado, ese día también cuenta.
+ * Un pedido ocupa su espacio cada día de fecha_desde a fecha_hasta (o solo
+ * los días de la semana elegidos, si se repite), en el mismo horario. Si
+ * tiene día de armado, ese día también cuenta.
  */
 function ocupacionesDePedido(p) {
   const res = [];
   if (!p || !esHora(p.hora_inicio) || !esHora(p.hora_fin)) return res;
-  const dias = fechasDelRango(p.fecha_desde, p.fecha_hasta);
+  const dias = fechasDePedido(p);
   for (let i = 0; i < dias.length; i++) {
     res.push({ fecha: dias[i], ini: minutos(p.hora_inicio), fin: minutos(p.hora_fin), parte: "evento" });
   }
@@ -199,8 +207,13 @@ function validarHorario(p) {
   if (!esFecha(p.fecha_hasta)) errores.push("Falta la fecha de finalización o no es válida.");
   if (esFecha(p.fecha_desde) && esFecha(p.fecha_hasta)) {
     if (p.fecha_hasta < p.fecha_desde) errores.push("La fecha de finalización es anterior a la de inicio.");
-    else if (diasEntre(p.fecha_desde, p.fecha_hasta) > 60)
-      errores.push("Un pedido no puede abarcar más de 60 días. Para algo más largo, hablá con el equipo.");
+    else if (Array.isArray(p.dias_semana) && p.dias_semana.length) {
+      if (p.dias_semana.some((d) => DIAS.indexOf(d) < 0)) errores.push("Los días de la semana no son válidos.");
+      else if (p.dias_semana.indexOf(diaSemana(p.fecha_desde)) < 0) errores.push("El primer día tiene que caer en uno de los días de la semana elegidos.");
+      else if (p.fecha_hasta === p.fecha_desde) errores.push("Si se repite cada semana, indicá hasta qué día.");
+      else if (diasEntre(p.fecha_desde, p.fecha_hasta) > 366) errores.push("Un pedido que se repite puede durar hasta un año.");
+    } else if (diasEntre(p.fecha_desde, p.fecha_hasta) > 60)
+      errores.push("Un pedido no puede abarcar más de 60 días seguidos. Si es algunos días por semana, marcá «Se repite cada semana».");
   }
   if (!esHora(p.hora_inicio)) errores.push("Falta la hora de inicio.");
   if (!esHora(p.hora_fin)) errores.push("Falta la hora de finalización.");
@@ -329,6 +342,7 @@ module.exports = {
   hoy,
   ahora,
   lunesDe,
+  fechasDePedido,
   ocupacionesDePedido,
   ocurrenciasDeActividad,
   ocurrenciasDeBloqueo,

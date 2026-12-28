@@ -689,7 +689,11 @@ test("devolución con daños: la anota el responsable y frena el cierre hasta qu
   r = await cambiar(T.equipo, D.pFin, { estado: "completado" });
   assert.equal(r.status, 400);
   assert.match(r.datos.message, /daños/);
-  r = await cambiar(T.equipo, D.pFin, { danos_resueltos: true, estado: "completado" });
+  assert.match(r.datos.message, /comodato/, "sin comodato no hay cumplimiento");
+  assert.match(r.datos.message, /seguro/);
+  const v = (await S.api("GET", `/api/collections/esp_pedidos/records/${D.pFin}`, { token: T.equipo })).datos;
+  assert.equal(v.danos_vence, dentroDe(3), "los daños tienen fecha para resolverse");
+  r = await cambiar(T.equipo, D.pFin, { danos_resueltos: true, convenio_firmado: true, seguro_no_va: true, estado: "completado" });
   assert.equal(r.status, 200, JSON.stringify(r.datos));
   assert.equal(r.datos.estado, "completado");
   assert.equal(r.datos.devolucion_por, "Persona responsable");

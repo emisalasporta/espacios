@@ -25,7 +25,7 @@ export const PASOS: Record<EstadoPedido, EstadoPedido[]> = {
   evaluacion: ["pendiente", "aprobado", "inviable"],
   aprobado: ["evaluacion", "inviable"],
   en_proceso: ["inviable"],
-  finalizado: ["completado"],
+  finalizado: ["completado", "inviable"],
   completado: ["finalizado"],
   inviable: ["evaluacion"],
 };

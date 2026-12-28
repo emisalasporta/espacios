@@ -127,6 +127,10 @@ export type Pedido = {
   espacio: string;
   fecha_desde: string;
   fecha_hasta: string;
+  /** Si se repite cada semana: qué días. Vacío: todos los corridos. */
+  dias_semana?: string[];
+  /** Cuándo llegó la nota (de ahí corren los plazos). */
+  recibido_el?: string;
   hora_inicio: string;
   hora_fin: string;
   armado: boolean;
@@ -171,11 +175,13 @@ export type Pedido = {
   seguro_presentado?: boolean;
   seguro_presentado_en?: string;
   seguro_detalle?: string;
+  seguro_no_va?: boolean;
   devolucion?: "" | "bien" | "con_danos";
   devolucion_en?: string;
   devolucion_detalle?: string;
   devolucion_por?: string;
   danos_resueltos?: boolean;
+  danos_vence?: string;
   conflicto_motivo?: string;
   talleres_avisados?: string[];
   notas_internas?: string;
@@ -248,6 +254,8 @@ export type Config = {
   dias_aviso: number;
   dias_seguro_antes: number;
   porcentaje_contra: number;
+  porcentajes_contra?: Record<string, number>;
+  dias_danos: number;
   correo_avisos?: string;
   resumen_semanal?: boolean;
 };
@@ -264,6 +272,9 @@ export type Ayuda = {
   correo_activo: boolean;
   correos: { tipo: string; para: string; asunto: string; estado: "en_cola" | "enviado" | "fallo"; created: string }[];
   antecedentes: Antecedentes;
+  institucion_tipo: string;
+  /** Bienes con número de inventario que van en el comodato. */
+  inventariables: string[];
 };
 
 export type LineaHistorial = {
@@ -301,7 +312,7 @@ export type Conflicto = {
   fecha: string;
   desde: string;
   hasta: string;
-  extra?: { responsable_nombre?: string; responsable_telefono?: string; area?: string; numero?: number; institucion?: string; motivo?: string };
+  extra?: { responsable_nombre?: string; responsable_telefono?: string; area?: string; numero?: number; institucion?: string; motivo?: string; recibido?: string };
 };
 
 export type Disponibilidad = {

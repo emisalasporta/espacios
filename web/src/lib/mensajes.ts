@@ -14,8 +14,24 @@ export function diaCorto(dia: string): string {
   return `${nombres[t.getUTCDay()]} ${String(p[2]).padStart(2, "0")}/${String(p[1]).padStart(2, "0")}`;
 }
 
-/** Fecha del evento en palabras: "el sábado 12/09" o "del viernes 11/09 al domingo 13/09". */
-export function cuando(p: Pick<Pedido, "fecha_desde" | "fecha_hasta" | "hora_inicio" | "hora_fin">): string {
+const ORDEN_DIA = ["lun", "mar", "mie", "jue", "vie", "sab", "dom"];
+const PLURAL: Record<string, string> = { lun: "lunes", mar: "martes", mie: "miércoles", jue: "jueves", vie: "viernes", sab: "sábados", dom: "domingos" };
+
+/** ["jue","mar"] → "martes y jueves" */
+export function diasEnPalabras(dias: string[]): string {
+  const l = ORDEN_DIA.filter((d) => dias.includes(d)).map((d) => PLURAL[d]);
+  return l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} y ${l[l.length - 1]}`;
+}
+
+/** Para las listas: "sábado 12/09" o "martes y jueves desde el martes 02/03". */
+export function diaDeLista(p: Pick<Pedido, "fecha_desde" | "dias_semana">): string {
+  return p.dias_semana?.length ? `${diasEnPalabras(p.dias_semana)} desde el ${diaCorto(p.fecha_desde)}` : diaCorto(p.fecha_desde);
+}
+
+/** Fecha del evento en palabras: "el sábado 12/09", "del viernes 11/09 al domingo 13/09" o "los martes, del … al …". */
+export function cuando(p: Pick<Pedido, "fecha_desde" | "fecha_hasta" | "hora_inicio" | "hora_fin" | "dias_semana">): string {
+  if (p.dias_semana?.length)
+    return `los ${diasEnPalabras(p.dias_semana)}, del ${diaCorto(p.fecha_desde)} al ${diaCorto(p.fecha_hasta)}, de ${p.hora_inicio} a ${p.hora_fin}`;
   const dias =
     !p.fecha_hasta || p.fecha_hasta === p.fecha_desde
       ? `el ${diaCorto(p.fecha_desde)}`
