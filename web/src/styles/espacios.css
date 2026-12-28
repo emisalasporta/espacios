@@ -438,6 +438,9 @@ a.fila:hover {
 .hist li:last-child {
   border-bottom: none;
 }
+.hist li a {
+  color: var(--accent-ink);
+}
 .hist .cuando {
   color: var(--faint);
   font-size: 0.72rem;
@@ -726,6 +729,7 @@ fieldset .form-grid + .form-grid {
 }
 .field.en-linea > span {
   margin: 0;
+  white-space: nowrap;
 }
 .field.en-linea select {
   max-width: 240px;
@@ -1107,6 +1111,23 @@ details[open] > summary {
   color: var(--muted);
 }
 
+/* Los siete días, parejos: una fila en la compu, dos en el celular. */
+.opciones.dias {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--esp-1);
+  margin-top: 0;
+}
+@media (max-width: 760px) {
+  .opciones.dias {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.opciones.dias .chk {
+  padding: 4px 8px;
+  gap: 6px;
+}
+
 .renglon-contra {
   display: grid;
   grid-template-columns: 210px 92px minmax(0, 1fr);
@@ -1358,4 +1379,86 @@ details[open] > summary {
   .hoja {
     padding: 8mm;
   }
+}
+
+/* ---- En el celular ---- */
+@media (max-width: 640px) {
+  .topbar {
+    padding: 12px 16px;
+    gap: 12px;
+  }
+  .topbar .sub {
+    display: none;
+  }
+  /* Las barras ocupan el ancho completo, sin controles sueltos ni escalones. */
+  .content .toolbar > .field,
+  .content .toolbar > .btn {
+    flex: 1 1 auto;
+  }
+  .content .toolbar > .field > select,
+  .content .toolbar > .field > input {
+    width: 100%;
+  }
+  .content .toolbar > .empuja {
+    display: none;
+  }
+  .content .toolbar > .grupo {
+    flex: 1 1 100%;
+  }
+  .toolbar .titulo-rango {
+    flex: 1;
+    text-align: center;
+    padding: 0;
+  }
+  /* Los pedidos: código y estado arriba, y el texto con todo el ancho. */
+  .fila:has(> .n) {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+  .fila:has(> .n) > .lado {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px 10px;
+    margin-left: auto;
+    max-width: calc(100% - 60px);
+  }
+  .fila:has(> .n) > .txt {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .ficha-cab {
+    gap: var(--esp-2);
+  }
+  .ficha-cab .acciones {
+    margin-left: 0;
+  }
+  .checklist {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .checklist .chk {
+    padding: 8px 10px;
+    font-size: var(--txt-sm);
+  }
+  .tabs {
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  /* En el mes no entra el texto: cada cosa es una raya de su color. */
+  .mes-dia .cal-ev {
+    height: 5px;
+    padding: 0;
+    border-left-width: 0;
+    font-size: 0;
+    background: var(--faint);
+  }
+  .mes-dia .cal-ev.pedido-aprobado { background: var(--blue); }
+  .mes-dia .cal-ev.pedido-pendiente,
+  .mes-dia .cal-ev.pedido-evaluacion { background: var(--warn); }
+  .mes-dia .cal-ev.armado { background: var(--verde-agua); }
+  .mes-dia .cal-ev.bloqueo { background: var(--bad); }
 }

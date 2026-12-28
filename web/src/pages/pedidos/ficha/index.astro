@@ -657,7 +657,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
         <label class="chk"><input type="checkbox" name="cobra_entrada" data-bool ${p.cobra_entrada ? "checked" : ""}/> Se cobra entrada</label>
         <label class="chk"><input type="checkbox" name="riesgo" data-bool ${p.riesgo ? "checked" : ""}/> Hay actividades de riesgo</label>
       </div>
-      <div class="opciones" data-repite>${Object.entries(DIAS).map(([k, v]) => `<label class="chk chico"><input type="checkbox" name="dias_semana" value="${k}" ${p.dias_semana?.includes(k) ? "checked" : ""}/> ${v}</label>`).join("")}</div>
+      <div data-repite><div class="sub-titulo">Qué días</div><div class="opciones dias">${Object.entries(DIAS).map(([k, v]) => `<label class="chk chico"><input type="checkbox" name="dias_semana" value="${k}" ${p.dias_semana?.includes(k) ? "checked" : ""}/> ${v}</label>`).join("")}</div></div>
       <div class="form-grid" data-armado style="margin-top:14px">
         ${campo("Día de armado", `<input type="date" name="armado_fecha" value="${esc(p.armado_fecha ?? "")}"/>`)}
         ${campo("Desde", `<select name="armado_hora_inicio">${opcionesHora(p.armado_hora_inicio)}</select>`)}

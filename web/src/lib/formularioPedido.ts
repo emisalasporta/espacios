@@ -184,7 +184,7 @@ export function htmlFormulario(datos: DatosFormulario, modo: Modo): string {
     </div>
     <div class="hidden" data-repite>
       <div class="sub-titulo">Qué días</div>
-      <div class="opciones" style="margin-top:0">${Object.entries(DIAS).map(([k, v]) => `<label class="chk chico"><input type="checkbox" name="dias_semana" value="${k}" /> ${v}</label>`).join("")}</div>
+      <div class="opciones dias">${Object.entries(DIAS).map(([k, v]) => `<label class="chk chico"><input type="checkbox" name="dias_semana" value="${k}" /> ${v}</label>`).join("")}</div>
       <div class="form-grid tres" style="margin-top:14px">${campo("Hasta el día", `<input type="date" name="repite_hasta" min="${esc(minimo)}" />`, "Hasta un año.")}</div>
     </div>
     <div class="form-grid tres hidden" data-armado>
