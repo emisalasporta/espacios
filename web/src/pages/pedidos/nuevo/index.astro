@@ -78,7 +78,9 @@ import AppLayout from "../../../layouts/AppLayout.astro";
   function titular() {
     const { fija } = casoDe(form);
     const t = document.querySelector(".topbar h1");
-    if (t) t.textContent = fija ? "Cargar una actividad" : "Cargar un evento";
+    const texto = fija ? "Cargar una actividad" : "Cargar un evento";
+    if (t) t.textContent = texto;
+    document.title = `${texto} · Espacios`;
     boton.textContent = textoBoton();
   }
 

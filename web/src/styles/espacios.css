@@ -1652,7 +1652,7 @@ details[open] > summary {
 }
 .horario-dia {
   display: grid;
-  grid-template-columns: 96px repeat(2, minmax(0, 1fr));
+  grid-template-columns: 84px repeat(2, minmax(0, 1fr));
   align-items: center;
   gap: var(--esp-2);
   margin-top: var(--esp-2);

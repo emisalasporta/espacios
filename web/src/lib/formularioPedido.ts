@@ -16,7 +16,7 @@ import {
   casillas, catalogoNecesidades, codigoCorto, nombreDe, ofrecidas, opciones, CARACTERISTICAS, TIPOS_ESPACIO,
 } from "./catalogos";
 import { activarDondeCuando, consultaDisponibilidad, htmlCuando, htmlDonde, leerDondeCuando, type DondeCuando } from "./dondeCuando";
-import { avisarCapacidad, casoDe, mostrarSegun, segun } from "./clase";
+import { SI_ACORDADA, avisarCapacidad, casoDe, mostrarSegun, segun } from "./clase";
 import { sumarDias } from "./alertas";
 import { diaCorto, enLista } from "./mensajes";
 import { esc, mensajeDeError } from "./ui";
@@ -203,11 +203,11 @@ export function htmlFormulario(datos: DatosFormulario, modo: Modo): string {
     <div class="form-grid">
       ${campo(segun({ evento: "Nombre del evento", actividad: "Nombre de la actividad" }), `<input name="titulo" required minlength="2" maxlength="150" />`, "", "ancho")}
       <div data-para="evento">${campo("Tipo de evento", `<select name="tipo_evento" required>${opciones(ofrecidas("tipo_evento"), "", "Elegí…")}</select>`)}</div>
-      <div data-para="actividad">${campo("Disciplina", `<select name="disciplina" required>${opciones(ofrecidas("disciplina"), "", "Elegí…")}</select>`)}</div>
-      ${campo(segun({ evento: "Cuántas personas esperan", actividad: "Cuántas personas van" }), `<input type="number" name="asistentes" required min="1" max="100000" step="1" inputmode="numeric" />`)}
+      <div data-para="actividad">${campo("Disciplina" + SI_ACORDADA, `<select name="disciplina" required>${opciones(ofrecidas("disciplina"), "", "Elegí…")}</select>`)}</div>
+      ${campo(segun({ evento: "Cuántas personas esperan", actividad: "Cuántas personas van" }) + SI_ACORDADA, `<input type="number" name="asistentes" required min="1" max="100000" step="1" inputmode="numeric" />`)}
       <div data-para="actividad">${campo("A quiénes está dirigida", `<input name="dirigida" maxlength="200" placeholder="Ej.: de 6 a 12 años, adultos mayores" />`, "Opcional.")}</div>
       ${equipo ? `<div data-para="actividad">${campo("De qué área", `<select name="area">${opciones(ofrecidas("area"), "", "Elegí…")}</select>`, "Opcional.")}</div>` : ""}
-      ${campo("Contanos un poco más", `<textarea name="descripcion" maxlength="600" rows="2"></textarea>`, "Opcional.", "ancho")}
+      ${campo(segun({ evento: "Contanos un poco más", actividad: "Contanos un poco más", directa: "Observaciones" }), `<textarea name="descripcion" maxlength="600" rows="2"></textarea>`, "Opcional.", "ancho")}
     </div>
     <div class="disp warn hidden" data-capacidad role="status"></div>
     <div class="opciones">
@@ -294,7 +294,10 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
   };
   /* Lo que cambia entre un evento, una actividad pedida y una ya acordada. */
   const segunCaso = () => {
-    mostrarSegun(form, casoDe(form));
+    const c = casoDe(form);
+    mostrarSegun(form, c);
+    // Lo ya acordado se carga con lo mínimo; el resto se completa cuando se sepa.
+    for (const n of ["disciplina", "asistentes"]) (form.elements.namedItem(n) as HTMLInputElement).required = !c.directa;
     pedirInstitucion();
   };
   let pedirInstitucion = () => {};

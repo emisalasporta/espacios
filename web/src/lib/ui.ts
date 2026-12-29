@@ -284,6 +284,6 @@ export function campoInvalido(form: HTMLFormElement): { campo: HTMLElement | nul
     [...form.elements].find(
       (el): el is HTMLInputElement => "checkValidity" in el && !(el instanceof HTMLFieldSetElement) && !(el as HTMLInputElement).checkValidity(),
     ) ?? null;
-  const nombre = campo?.closest(".field")?.querySelector("span")?.textContent?.trim() || "un campo";
+  const nombre = campo?.closest(".field")?.querySelector("span")?.textContent?.replace("(opcional)", "").trim() || "un campo";
   return { campo, texto: `Revisá «${nombre}»: ${campo?.validationMessage || "falta completarlo."}` };
 }

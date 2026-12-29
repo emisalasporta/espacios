@@ -179,6 +179,8 @@ test("El equipo carga una actividad ya acordada: va directo, sin evaluarla", asy
     solicitante_nombre: "Profe Ana", solicitante_telefono: "3834222333", titulo: "Newcom", disciplina: "newcom", asistentes: "35", area: "deporte_social",
     espacios: [ids.cancha], dias_semana: ["mar"], hora_inicio: "09:00", hora_fin: "10:30", descripcion: "Traen sus pelotas",
   });
+  // Con lo mínimo alcanza: disciplina y personas quedan para después.
+  for (const n of ["disciplina", "asistentes"]) assert.ok(!p.$(`[name="${n}"]`).required, n + " no es obligatorio");
   // Sin institución (es de la Secretaría), sin fechas, y con aviso de capacidad.
   assert.match(p.texto("[data-capacidad]"), /para 30 personas/);
   p.enviar(f);

@@ -17,6 +17,9 @@ export function casoDe(form: HTMLFormElement): Caso {
   return { fija, directa: fija && de("destino") === "directa" };
 }
 
+/** Lo que en una actividad ya acordada se puede dejar para después. */
+export const SI_ACORDADA = ` <span class="opcional" data-para="directa">(opcional)</span>`;
+
 /** Un rótulo que cambia según lo que se está cargando. */
 export function segun(textos: { evento: string; actividad: string; directa?: string }): string {
   return `<span data-texto="${JSON.stringify(textos).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}">${textos.evento}</span>`;
