@@ -197,7 +197,7 @@ export type Necesidad = {
   nombre: string;
   /** variable: hace falta ya. fija: se consume siempre. */
   clase: "variable" | "fija";
-  prioridad?: "" | "alta" | "media" | "baja";
+  prioridad?: string;
   cantidad?: number;
   valor?: number;
   inventariable?: boolean;
@@ -247,6 +247,7 @@ export type Config = {
   feriados: string[];
   sugerencias_contra: Record<string, string>;
   necesidades: OpcionNecesidad[];
+  listas: Listas;
   condiciones?: string;
   comodato_texto?: string;
   comodato_revisado?: boolean;
@@ -259,6 +260,10 @@ export type Config = {
   correo_avisos?: string;
   resumen_semanal?: boolean;
 };
+
+/** Las listas que se editan en Configuración › Listas. */
+export type NombreLista = "tipo_evento" | "tipo_institucion" | "tipo_espacio" | "caracteristicas" | "area" | "prioridad";
+export type Listas = Record<NombreLista, OpcionNecesidad[]>;
 
 export type Deuda = { id: string; codigo: string; titulo: string; institucion: string; fecha: string; debe: string };
 export type Antecedentes = { cumplidos: number; deudas: Deuda[] };

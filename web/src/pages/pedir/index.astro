@@ -29,11 +29,14 @@ import PublicLayout from "../../layouts/PublicLayout.astro";
   import { pb } from "../../lib/pocketbase";
   import { esc, mensajeDeError, fecha, campoInvalido } from "../../lib/ui";
   import { htmlFormulario, activarFormulario, cuerpoDelFormulario, type DatosFormulario } from "../../lib/formularioPedido";
+  import { ponerListas } from "../../lib/catalogos";
+  import type { Listas } from "../../lib/pocketbase";
   import { enlaceSeguimiento } from "../../lib/mensajes";
 
   type Publico = DatosFormulario & {
     organismo: string;
     dias_habiles_respuesta: number;
+    listas?: Partial<Listas>;
     contacto_telefono?: string;
     contacto_email?: string;
   };
@@ -52,6 +55,7 @@ import PublicLayout from "../../layouts/PublicLayout.astro";
     let d: Publico;
     try {
       d = await pb.send<Publico>("/api/espacios/publico", { method: "GET" });
+      ponerListas(d.listas);
     } catch (e) {
       $("cargando").classList.add("hidden");
       $("zonaError").innerHTML = `<div class="card pad"><b>No pudimos abrir el formulario.</b><p class="nota">${esc(mensajeDeError(e))} Probá de nuevo en un rato.</p></div>`;

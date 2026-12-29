@@ -63,6 +63,21 @@ test("los catálogos de la pantalla tienen las mismas opciones que la base", () 
   assert.deepEqual(claves(catalogos.ESTADOS), base("esp_pedidos", "estado"));
 });
 
+test("las listas editables: nombres nuevos, orden, y lo destildado se lee pero no se ofrece", () => {
+  const de = (t) => Object.entries(t).map(([clave, nombre]) => ({ clave, nombre, activa: true }));
+  const antes = { tipo_evento: de(catalogos.TIPOS_EVENTO), prioridad: de(catalogos.PRIORIDADES) };
+  catalogos.ponerListas({ tipo_evento: [{ clave: "clinica", nombre: "Clínica" }, { clave: "deportivo", nombre: "Deportes" }, { clave: "escolar", nombre: "Escolar", activa: false }], prioridad: [{ clave: "ya", nombre: "Ya" }, { clave: "baja", nombre: "Baja" }] });
+  assert.equal(catalogos.nombreDe(catalogos.TIPOS_EVENTO, "deportivo"), "Deportes");
+  assert.equal(catalogos.nombreDe(catalogos.TIPOS_EVENTO, "escolar"), "Escolar");
+  assert.deepEqual(Object.keys(catalogos.ofrecidas("tipo_evento")), ["clinica", "deportivo"]);
+  assert.deepEqual(Object.keys(catalogos.ofrecidas("tipo_evento", ["escolar"])), ["clinica", "deportivo", "escolar"], "lo ya elegido sigue estando");
+  const n = (nombre, prioridad) => ({ id: nombre, nombre, clase: "fija", prioridad, sede: "s1" });
+  assert.deepEqual(contra.ordenar([n("b", "baja"), n("a", "ya")], "s1").map((x) => x.nombre), ["a", "b"], "la prioridad sigue el orden de la lista");
+  catalogos.ponerListas(antes);
+  catalogos.ponerListas(null);
+  assert.equal(catalogos.TIPOS_EVENTO.evaluaciones, "Evaluaciones");
+});
+
 test("los pasos entre estados son los mismos en la pantalla y en el servidor", () => {
   const codigo = readFileSync(join(raiz, "pb_hooks", "lib_pedidos.js"), "utf8");
   const bloque = codigo.match(/const PASOS = (\{[\s\S]*?\n\});/);
@@ -71,8 +86,6 @@ test("los pasos entre estados son los mismos en la pantalla y en el servidor", (
   assert.deepEqual(catalogos.PASOS, JSON.parse(JSON.stringify(delServidor)));
   globalThis.__hooks = join(raiz, "pb_hooks");
   const P = require(join(raiz, "pb_hooks", "lib_pedidos.js"));
-  assert.deepEqual(claves(catalogos.TIPOS_INSTITUCION), [...P.TIPOS_INSTITUCION].sort());
-  assert.deepEqual(claves(catalogos.TIPOS_EVENTO), [...P.TIPOS_EVENTO].sort());
   assert.deepEqual([...catalogos.CONFIRMADOS].sort(), [...P.CONFIRMADOS].sort());
   const reabrir = vm.runInNewContext(`(${codigo.match(/const REABRIR = (\{.*?\});/)[1]})`);
   assert.deepEqual(Object.entries(catalogos.REABRIR).map(([k, v]) => `${k}>${v}`), Object.entries(reabrir).map(([k, v]) => `${k}>${v.join()}`));

@@ -497,15 +497,46 @@ test("Configuración: plazos, feriados, QR y una persona nueva", async () => {
   assert.equal(p.$("#enlace-form").value, srv.url + "/pedir/");
 
   // Qué se puede pedir, y las condiciones.
-  p.clic('[data-tab="formulario"]');
-  const ff = p.$("#f-form");
-  const sillas = ff.querySelector('[data-clave="sillas"] input[type=checkbox]');
+  p.clic('[data-tab="listas"]');
+  const tocar = (el) => el.dispatchEvent(new p.window.Event("input", { bubbles: true }));
+  const fn = p.$('[data-lista="necesidades"]');
+  assert.ok(fn.querySelector("[type=submit]").disabled, "sin cambios no hay nada que guardar");
+  const sillas = fn.querySelector('[data-clave="sillas"] input[type=checkbox]');
   sillas.checked = false;
-  p.clic("#sumar-nec");
-  const nueva = [...ff.querySelectorAll('[data-clave=""] input[type=text]')].pop();
+  tocar(sillas);
+  fn.querySelector("[data-sumar]").click();
+  const nueva = fn.querySelector('[data-clave=""] input[type=text]');
   nueva.value = "Marcador electrónico";
-  p.enviar(ff);
-  await pausa(400);
+  tocar(nueva);
+  p.enviar(fn);
+  await p.esperar(() => fn.querySelector('[data-clave="marcador_electronico"]'), 3000, "lista de necesidades guardada");
+  // Un tipo de actividad nuevo queda antes de «Otro» y llega al formulario público.
+  const ft = p.$('[data-lista="tipo_evento"]');
+  assert.ok([...ft.querySelectorAll("input[type=text]")].some((i) => i.value === "Evaluaciones"));
+  ft.querySelector("[data-sumar]").click();
+  const clinica = ft.querySelector('[data-clave=""] input[type=text]');
+  clinica.value = "Clínica deportiva";
+  tocar(clinica);
+  ft.querySelector('[data-clave="deportivo"] [data-bajar]').click();
+  p.enviar(ft);
+  await p.esperar(() => ft.querySelector('[data-clave="clinica_deportiva"]'), 3000, "tipos guardados");
+  const orden = [...ft.querySelectorAll("input[type=text]")].map((i) => i.value);
+  assert.deepEqual([orden[0], orden[1], ...orden.slice(-2)], ["Escolar", "Deportivo", "Clínica deportiva", "Otro"]);
+  const publico = await pagina("/pedir/", null, (p) => !p.$("#zonaFormulario").classList.contains("hidden"));
+  assert.deepEqual([...publico.$('[name="tipo_evento"]').options].slice(1).map((o) => o.textContent), orden);
+  publico.cerrar();
+  // Lo que ya se usó no se puede quitar, y lo dice.
+  ft.querySelector('[data-clave="deportivo"] [data-quitar]').click();
+  p.enviar(ft);
+  await p.esperar(() => /«Deportivo» ya se usó/.test(ft.querySelector("[data-error]").textContent), 3000, "explica que está en uso");
+  // Un tipo de institución nuevo ya tiene su renglón de porcentaje.
+  const fi = p.$('[data-lista="tipo_institucion"]');
+  fi.querySelector("[data-sumar]").click();
+  const biblio = fi.querySelector('[data-clave=""] input[type=text]');
+  biblio.value = "Biblioteca";
+  tocar(biblio);
+  p.enviar(fi);
+  await p.esperar(() => p.$('#f-sug [name="pct_biblioteca"]'), 3000, "porcentaje del tipo nuevo");
   const pub = await srv.api("GET", "/api/espacios/publico");
   const nombres = pub.datos.necesidades.map((n) => n.nombre);
   assert.ok(nombres.includes("Marcador electrónico") && !nombres.includes("Sillas"), "el formulario ofrece lo que quedó tildado: " + nombres);

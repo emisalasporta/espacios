@@ -144,7 +144,7 @@ onRecordUpdateRequest((e) => {
 /* ───────── Configuración ───────── */
 
 onRecordUpdateRequest((e) => {
-  require(`${__hooks}/lib_reglas.js`).config(e.record);
+  require(`${__hooks}/lib_reglas.js`).config(e.app, e.record);
   e.next();
 }, "esp_config");
 

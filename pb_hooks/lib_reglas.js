@@ -3,6 +3,7 @@
 /** Controles de coherencia para actividades fijas, bloqueos y configuración. */
 
 const A = require(`${__hooks}/lib_agenda.js`);
+const L = require(`${__hooks}/lib_listas.js`);
 
 function falla(errores) {
   if (errores.length) throw new BadRequestError(errores.join(" "));
@@ -34,7 +35,7 @@ function bloqueo(r) {
   falla(err);
 }
 
-function config(r) {
+function config(app, r) {
   const err = [];
   const n = (k, min, max, etiqueta) => {
     const v = r.getInt(k);
@@ -91,35 +92,7 @@ function config(r) {
     pctLimpio[String(k).slice(0, 40)] = Math.round(v);
   }
   r.set("porcentajes_contra", pctLimpio);
-  let nec = [];
-  try {
-    nec = JSON.parse(toString(r.get("necesidades")) || "[]");
-  } catch (_) {
-    nec = null;
-  }
-  if (!Array.isArray(nec)) err.push("Lo que se puede pedir tiene que ser una lista.");
-  else {
-    const vistas = {};
-    const limpias = [];
-    for (let i = 0; i < nec.length && i < 60; i++) {
-      const x = nec[i] || {};
-      const nombre = String(x.nombre || "").replace(/\s+/g, " ").trim().slice(0, 80);
-      if (nombre.length < 2) continue;
-      let clave = String(x.clave || "").replace(/[^a-z0-9_]/g, "").slice(0, 40);
-      if (!clave) {
-        clave = nombre.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 36) || "opcion";
-        let c = clave;
-        let k = 2;
-        while (vistas[c]) c = clave + "_" + k++;
-        clave = c;
-      }
-      if (vistas[clave]) continue;
-      vistas[clave] = 1;
-      limpias.push({ clave: clave, nombre: nombre, activa: x.activa !== false });
-    }
-    if (!limpias.length) err.push("Dejá al menos una cosa que se pueda pedir.");
-    r.set("necesidades", limpias);
-  }
+  const listas = L.controlar(app, r, err);
   const correos = String(r.getString("correo_avisos") || "").split(/[\s,;]+/).filter((x) => x);
   for (let i = 0; i < correos.length; i++) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correos[i])) {
@@ -129,13 +102,18 @@ function config(r) {
   }
   r.set("correo_avisos", correos.join(", "));
   falla(err);
+  L.sincronizar(app, listas);
 }
 
 /** Necesidades: el responsable, solo las de sus sedes; las fijas, con prioridad. */
 function necesidad(app, auth, r) {
   if (!r.getString("clase")) r.set("clase", "variable");
   if (r.getString("clase") === "fija") {
-    if (!r.getString("prioridad")) r.set("prioridad", "media");
+    if (!r.getString("prioridad")) {
+      const p = L.leer(app.findFirstRecordByFilter("esp_config", "id != ''")).prioridad.filter((x) => x.activa !== false);
+      // Sin elegir, la del medio.
+      if (p.length) r.set("prioridad", p[Math.floor((p.length - 1) / 2)].clave);
+    }
     r.set("cubierta", false);
     r.set("cubierta_en", "");
   } else r.set("prioridad", "");

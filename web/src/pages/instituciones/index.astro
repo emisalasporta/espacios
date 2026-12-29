@@ -20,7 +20,8 @@ import AppLayout from "../../layouts/AppLayout.astro";
   import { pb, type Institucion, type Pedido } from "../../lib/pocketbase";
   import { requiereSesion, puedeGestionar, esDireccion } from "../../lib/auth";
   import { aviso, esc, enlace, fecha, mensajeDeError } from "../../lib/ui";
-  import { TIPOS_INSTITUCION, nombreDe, opciones, codigoCorto, pillEstado } from "../../lib/catalogos";
+  import { TIPOS_INSTITUCION, nombreDe, ofrecidas, opciones, codigoCorto, pillEstado } from "../../lib/catalogos";
+  import { configuracion } from "../../lib/datos";
   import { abrirModal, campo, valores } from "../../lib/modal";
 
   const lista = document.getElementById("lista")!;
@@ -30,7 +31,6 @@ import AppLayout from "../../layouts/AppLayout.astro";
   let pagina = 1;
   let cargadas: Institucion[] = [];
 
-  tipo.innerHTML += opciones(TIPOS_INSTITUCION);
 
   async function abrir(i?: Institucion) {
     let historia = "";
@@ -48,7 +48,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
       soloLectura: !g,
       cuerpo: `<div class="form-grid">
         ${campo("Nombre", `<input name="nombre" required minlength="2" maxlength="150" value="${esc(i?.nombre ?? "")}" ${g ? "" : "disabled"}/>`, "", true)}
-        ${campo("Tipo", `<select name="tipo" ${g ? "" : "disabled"}>${opciones(TIPOS_INSTITUCION, i?.tipo ?? "", "Elegí")}</select>`)}
+        ${campo("Tipo", `<select name="tipo" ${g ? "" : "disabled"}>${opciones(ofrecidas("tipo_institucion", [i?.tipo]), i?.tipo ?? "", "Elegí")}</select>`)}
         ${campo("Contacto", `<input name="contacto_nombre" maxlength="120" value="${esc(i?.contacto_nombre ?? "")}" ${g ? "" : "disabled"}/>`)}
         ${campo("Teléfono", `<input type="tel" name="telefono" maxlength="40" value="${esc(i?.telefono ?? "")}" ${g ? "" : "disabled"}/>`)}
         ${campo("Correo", `<input type="email" name="email" maxlength="150" value="${esc(i?.email ?? "")}" ${g ? "" : "disabled"}/>`)}
@@ -119,6 +119,12 @@ import AppLayout from "../../layouts/AppLayout.astro";
       cargar(false);
     });
     document.getElementById("nueva")?.addEventListener("click", () => abrir());
-    cargar(true);
+    // Primero los nombres de la lista; si fallan, se sigue con los de siempre.
+    configuracion()
+      .catch(() => null)
+      .then(() => {
+        tipo.insertAdjacentHTML("beforeend", opciones(TIPOS_INSTITUCION));
+        return cargar(true);
+      });
   }
 </script>

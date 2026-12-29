@@ -9,7 +9,7 @@
  */
 import { pb, type Disponibilidad, type Institucion, type OpcionNecesidad } from "./pocketbase";
 import {
-  casillas, catalogoNecesidades, codigoCorto, nombreDe, opciones, opcionesHora, CARACTERISTICAS, DIAS, TIPOS_EVENTO, TIPOS_INSTITUCION, TIPOS_ESPACIO,
+  casillas, catalogoNecesidades, codigoCorto, nombreDe, ofrecidas, opciones, opcionesHora, CARACTERISTICAS, DIAS, TIPOS_ESPACIO,
 } from "./catalogos";
 import { esc, fecha, mensajeDeError } from "./ui";
 
@@ -154,10 +154,10 @@ export function htmlFormulario(datos: DatosFormulario, modo: Modo): string {
          <datalist id="listaInstituciones">${(datos.instituciones ?? []).map((i) => `<option value="${esc(i.nombre)}"></option>`).join("")}</datalist>
          <input type="hidden" name="institucion" />`,
       )}
-      ${campo("Tipo", `<select name="institucion_tipo" required>${opciones(TIPOS_INSTITUCION, "", "Elegí…")}</select>`)}`
+      ${campo("Tipo", `<select name="institucion_tipo" required>${opciones(ofrecidas("tipo_institucion"), "", "Elegí…")}</select>`)}`
     : `
       ${campo("Institución", `<input name="institucion_nombre" required minlength="2" maxlength="150" autocomplete="organization" />`, "Si es a título personal, poné tu nombre.")}
-      ${campo("Tipo", `<select name="institucion_tipo" required>${opciones(TIPOS_INSTITUCION, "", "Elegí…")}</select>`)}`;
+      ${campo("Tipo", `<select name="institucion_tipo" required>${opciones(ofrecidas("tipo_institucion"), "", "Elegí…")}</select>`)}`;
 
   return `
   <fieldset class="bloque">
@@ -201,7 +201,7 @@ export function htmlFormulario(datos: DatosFormulario, modo: Modo): string {
     <legend><span class="num">3</span> Qué van a hacer</legend>
     <div class="form-grid">
       ${campo("Nombre del evento", `<input name="titulo" required minlength="2" maxlength="150" />`, "", "ancho")}
-      ${campo("Tipo de actividad", `<select name="tipo_evento" required>${opciones(TIPOS_EVENTO, "", "Elegí…")}</select>`)}
+      ${campo("Tipo de actividad", `<select name="tipo_evento" required>${opciones(ofrecidas("tipo_evento"), "", "Elegí…")}</select>`)}
       ${campo("Cuántas personas esperan", `<input type="number" name="asistentes" required min="1" max="100000" step="1" inputmode="numeric" />`)}
       ${campo("Contanos un poco más", `<textarea name="descripcion" maxlength="600" rows="2"></textarea>`, "Opcional.", "ancho")}
     </div>

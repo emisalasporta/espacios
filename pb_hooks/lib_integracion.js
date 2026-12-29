@@ -9,7 +9,7 @@
  *    fecha (para ir sincronizando de a poco).
  */
 
-const VERSION = "2.2.0";
+const VERSION = "2.3.0";
 const ESQUEMA = 2;
 
 const TABLAS = [

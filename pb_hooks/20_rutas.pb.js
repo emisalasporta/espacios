@@ -52,6 +52,12 @@ routerAdd("GET", "/api/espacios/publico", (e) => {
     contacto_email: cfg.contacto_email,
     condiciones: cfg.condiciones,
     necesidades: cfg.necesidades.filter((n) => n.activa !== false).map((n) => ({ clave: n.clave, nombre: n.nombre })),
+    listas: {
+      tipo_evento: cfg.listas.tipo_evento.filter((x) => x.activa !== false),
+      tipo_institucion: cfg.listas.tipo_institucion.filter((x) => x.activa !== false),
+      tipo_espacio: cfg.listas.tipo_espacio,
+      caracteristicas: cfg.listas.caracteristicas,
+    },
     hoy: require(`${__hooks}/lib_agenda.js`).hoy(),
     sedes: sedes.filter((s) => usadas[s.id]).map((s) => ({
       id: s.id, nombre: s.getString("nombre"), direccion: s.getString("direccion"),

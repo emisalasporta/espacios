@@ -2,6 +2,7 @@
  * Datos que usan casi todas las pantallas (configuración, sedes, espacios,
  * personas). Se piden una vez por pantalla y se reutilizan.
  */
+import { ponerListas } from "./catalogos";
 import { pb, type Config, type Espacio, type Sede, type Usuario } from "./pocketbase";
 
 let cfg: Promise<Config> | null = null;
@@ -10,19 +11,29 @@ let espacios: Promise<Espacio[]> | null = null;
 let usuarios: Promise<Usuario[]> | null = null;
 
 export function configuracion(): Promise<Config> {
-  cfg ??= pb.collection("esp_config").getFirstListItem<Config>("", { requestKey: "cfg" });
+  cfg ??= pb
+    .collection("esp_config")
+    .getFirstListItem<Config>("", { requestKey: "cfg" })
+    .then((c) => {
+      ponerListas(c.listas);
+      return c;
+    });
   return cfg;
 }
 
+/** Con los nombres de las listas ya puestos (si fallan, se sigue con los de siempre). */
+async function conListas<T>(pedido: Promise<T>): Promise<T> {
+  const [r] = await Promise.all([pedido, configuracion().catch(() => null)]);
+  return r;
+}
+
 export function listaSedes(): Promise<Sede[]> {
-  sedes ??= pb.collection("esp_sedes").getFullList<Sede>({ sort: "orden,nombre", requestKey: "sedes" });
+  sedes ??= conListas(pb.collection("esp_sedes").getFullList<Sede>({ sort: "orden,nombre", requestKey: "sedes" }));
   return sedes;
 }
 
 export function listaEspacios(): Promise<Espacio[]> {
-  espacios ??= pb
-    .collection("esp_espacios")
-    .getFullList<Espacio>({ sort: "orden,nombre", expand: "sede", requestKey: "espacios" });
+  espacios ??= conListas(pb.collection("esp_espacios").getFullList<Espacio>({ sort: "orden,nombre", expand: "sede", requestKey: "espacios" }));
   return espacios;
 }
 

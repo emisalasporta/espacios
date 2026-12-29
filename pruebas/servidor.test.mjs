@@ -600,7 +600,7 @@ test("lo que se puede pedir lo edita la dirección, sin perder lo ya pedido", as
   const c = await S.api("GET", "/api/collections/esp_config/records", { token: T.director });
   const cfg = c.datos.items[0];
   assert.ok(cfg.necesidades.some((n) => n.clave === "tablero"));
-  const lista = cfg.necesidades.filter((n) => n.clave !== "sonido").concat([{ nombre: "Red de vóley" }]);
+  const lista = cfg.necesidades.map((n) => (n.clave === "sonido" ? { ...n, activa: false } : n)).concat([{ nombre: "Red de vóley" }]);
   const r = await S.api("PATCH", `/api/collections/esp_config/records/${cfg.id}`, { token: T.director, cuerpo: { necesidades: lista } });
   assert.equal(r.status, 200, JSON.stringify(r.datos));
   assert.ok(r.datos.necesidades.some((n) => n.clave === "red_de_voley" && n.nombre === "Red de vóley"));

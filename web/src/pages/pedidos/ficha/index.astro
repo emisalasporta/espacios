@@ -20,7 +20,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
   import { requiereSesion, puedeGestionar, esDireccion, usuarioActual, veTodo, puedeCargar, esResponsable } from "../../../lib/auth";
   import { aviso, esc, enlace, fecha, hoyInput, mensajeDeError, momentoLocal, montoARS } from "../../../lib/ui";
   import {
-    ESTADOS, PASOS, REABRIR, CONFIRMADOS, DIAS, TIPOS_EVENTO, ESTADOS_TAREA, casillas, catalogoNecesidades, codigoCorto, nombreDe, opciones, opcionesHora, pillEstado, porDecidir,
+    ESTADOS, PASOS, REABRIR, CONFIRMADOS, DIAS, PRIORIDADES, TIPOS_EVENTO, ESTADOS_TAREA, casillas, catalogoNecesidades, codigoCorto, nombreDe, ofrecidas, opciones, opcionesHora, pillEstado, porDecidir,
   } from "../../../lib/catalogos";
   import { configuracion, listaEspacios, listaSedes, listaUsuarios, nombreEspacio, nombrePersona } from "../../../lib/datos";
   import { cuando, enlaceCorreo, enlaceLlamar, enlaceWhatsApp, mensajeTaller, type Datos } from "../../../lib/mensajes";
@@ -385,7 +385,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
             necesidades
               .map((n) => {
                 const e = elegidos.find((i) => i.necesidad === n.id);
-                const pill = n.clase === "variable" ? `<span class="pill bad">Hace falta ya</span>` : `<span class="pill neutral">Prioridad ${esc((n.prioridad || "media").toLowerCase())}</span>`;
+                const pill = n.clase === "variable" ? `<span class="pill bad">Hace falta ya</span>` : `<span class="pill neutral">Prioridad ${esc(nombreDe(PRIORIDADES, n.prioridad).toLowerCase())}</span>`;
                 const ya = comprometido.get(n.id);
                 return fila(n.id, n.nombre, `${pill} ${ya ? `<span class="pill info">Pedida en ${esc(ya.codigos.join(", "))}</span> ` : ""}${esc(nombreSede(n.sede))} · faltan ${faltan(n)}${n.valor ? ` · ${esc(montoARS(n.valor))} c/u` : ""}`, e, faltan(n));
               })
@@ -642,7 +642,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       titulo: `Editar el evento ${codigoCorto(p.numero)}`,
       cuerpo: `<div class="form-grid">
         ${campo("Nombre del evento", `<input name="titulo" required minlength="2" maxlength="150" value="${esc(p.titulo)}"/>`, "", true)}
-        ${campo("Tipo de actividad", `<select name="tipo_evento">${opciones(TIPOS_EVENTO, p.tipo_evento ?? "")}</select>`)}
+        ${campo("Tipo de actividad", `<select name="tipo_evento">${opciones(ofrecidas("tipo_evento", [p.tipo_evento]), p.tipo_evento ?? "")}</select>`)}
         ${campo("Personas", `<input type="number" name="asistentes" min="0" step="1" value="${p.asistentes ?? ""}"/>`)}
         ${campo("Institución", `<select name="institucion">${instituciones.map((i) => `<option value="${esc(i.id)}" ${i.id === p.institucion ? "selected" : ""}>${esc(i.nombre)}</option>`).join("")}</select>`)}
         ${campo("Espacio", `<select name="espacio">${disponibles.map((e) => `<option value="${esc(e.id)}" ${e.id === p.espacio ? "selected" : ""}>${esc(nombreEspacio(espacios, e.id))}</option>`).join("")}</select>`)}

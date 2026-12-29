@@ -20,7 +20,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
   import { pb, type Actividad, type Espacio } from "../../lib/pocketbase";
   import { requiereSesion, puedeGestionar, esResponsable, usuarioActual } from "../../lib/auth";
   import { esc, hoyInput, fecha, mensajeDeError } from "../../lib/ui";
-  import { AREAS, DIAS, nombreDe, opciones } from "../../lib/catalogos";
+  import { AREAS, DIAS, nombreDe, ofrecidas, opciones } from "../../lib/catalogos";
   import { listaEspacios, listaSedes } from "../../lib/datos";
   import { modalActividad } from "../../lib/modales";
 
@@ -80,7 +80,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     espacios = esp;
     selSede.insertAdjacentHTML("beforeend", sedes.map((s) => `<option value="${esc(s.id)}">${esc(s.nombre)}</option>`).join(""));
     if (sedes.length < 2) selSede.closest("label")?.classList.add("hidden");
-    selArea.insertAdjacentHTML("beforeend", opciones(AREAS));
+    selArea.insertAdjacentHTML("beforeend", opciones(ofrecidas("area")));
     if (mios().length) {
       nueva.classList.remove("hidden");
       nueva.addEventListener("click", () => modalActividad({ espacios: mios(), despues: cargar }));

@@ -3,7 +3,7 @@
  * sede, espacio, actividad fija, necesidad y tarea.
  */
 import { pb, type Actividad, type Espacio, type Necesidad, type Pedido, type Sede, type Tarea, type Usuario } from "./pocketbase";
-import { AREAS, CARACTERISTICAS, DIAS, ESTADOS_TAREA, PRIORIDADES, TIPOS_ESPACIO, casillas, codigoCorto, opciones, opcionesHora } from "./catalogos";
+import { DIAS, ESTADOS_TAREA, PRIORIDADES, casillas, codigoCorto, ofrecidas, opciones, opcionesHora } from "./catalogos";
 import { abrirModal, campo, valores } from "./modal";
 import { aviso, enlace, esc } from "./ui";
 
@@ -55,13 +55,13 @@ export function modalEspacio(o: { espacio?: Espacio; sede?: string; sedes: Sede[
     cuerpo: `<div class="form-grid">
         ${campo("Sede", `<select name="sede" required>${o.sedes.map((s) => `<option value="${esc(s.id)}" ${s.id === (e?.sede ?? o.sede) ? "selected" : ""}>${esc(s.nombre)}</option>`).join("")}</select>`)}
         ${campo("Nombre", `<input name="nombre" required minlength="2" maxlength="120" value="${esc(e?.nombre ?? "")}" placeholder="Ej.: Cancha principal"/>`)}
-        ${campo("Tipo", `<select name="tipo">${opciones(TIPOS_ESPACIO, e?.tipo ?? "", "Elegí…")}</select>`)}
+        ${campo("Tipo", `<select name="tipo">${opciones(ofrecidas("tipo_espacio", [e?.tipo]), e?.tipo ?? "", "Elegí…")}</select>`)}
         ${campo("Capacidad (personas)", `<input type="number" name="capacidad" min="0" step="1" value="${e?.capacidad || ""}"/>`)}
         ${campo("Valor por hora ($)", `<input type="number" name="valor_hora" min="0" step="1" value="${e?.valor_hora || ""}"/>`, "Interno. Sirve para calcular la contraprestación.")}
         ${campo("Orden en las listas", `<input type="number" name="orden" step="1" value="${e?.orden || ""}"/>`, "El número más bajo va primero.")}
       </div>
       <div class="sub-titulo">Qué tiene</div>
-      <div class="checklist">${casillas("caracteristicas", CARACTERISTICAS, e?.caracteristicas ?? [])}</div>
+      <div class="checklist">${casillas("caracteristicas", ofrecidas("caracteristicas", e?.caracteristicas), e?.caracteristicas ?? [])}</div>
       <div class="sub-titulo">Responsables</div>
       ${
         candidatos.length
@@ -120,7 +120,7 @@ export function modalActividad(o: { actividad?: Actividad; espacios: Espacio[]; 
     cuerpo: `<div class="form-grid">
         ${lugar}
         ${campo("Nombre", `<input name="nombre" required minlength="2" maxlength="120" value="${esc(a?.nombre ?? "")}" placeholder="Ej.: Escuela de vóley"/>`)}
-        ${campo("De qué área", `<select name="area">${opciones(AREAS, a?.area ?? "", "Elegí…")}</select>`)}
+        ${campo("De qué área", `<select name="area">${opciones(ofrecidas("area", [a?.area]), a?.area ?? "", "Elegí…")}</select>`)}
         ${campo("Desde", `<select name="hora_inicio" required>${opcionesHora(a?.hora_inicio)}</select>`)}
         ${campo("Hasta", `<select name="hora_fin" required>${opcionesHora(a?.hora_fin)}</select>`)}
       </div>
@@ -172,7 +172,7 @@ export function modalNecesidad(o: { necesidad?: Necesidad; sedes: Sede[]; sede?:
           "Cuándo se usa",
           `<select name="clase"><option value="variable" ${n?.clase !== "fija" ? "selected" : ""}>Hace falta ahora</option><option value="fija" ${n?.clase === "fija" ? "selected" : ""}>Se consume siempre</option></select>`,
         )}
-        ${campo("Prioridad", `<select name="prioridad">${opciones(PRIORIDADES, n?.prioridad || "media")}</select>`)}
+        ${campo("Prioridad", `<select name="prioridad">${opciones(ofrecidas("prioridad", [n?.prioridad]), n?.prioridad || (PRIORIDADES.media ? "media" : ""))}</select>`)}
         ${campo("Cantidad", `<input type="number" name="cantidad" min="1" step="1" required value="${n?.cantidad || 1}"/>`)}
         ${campo("Valor aproximado de cada uno ($)", `<input type="number" name="valor" min="0" step="1" value="${n?.valor || ""}"/>`, "Sirve para calcular qué pedir.")}
         ${campo("Detalle (opcional)", `<input name="detalle" maxlength="500" value="${esc(n?.detalle ?? "")}" placeholder="Medida, marca, dónde va"/>`, "", true)}

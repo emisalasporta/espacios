@@ -1094,12 +1094,6 @@ details[open] > summary {
 }
 
 /* ---- Listas que se editan en Configuración ---- */
-.editable {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 18px;
-  margin-bottom: var(--esp-2);
-}
 .renglon-editable {
   display: flex;
   align-items: center;
@@ -1128,8 +1122,48 @@ details[open] > summary {
   color: var(--muted);
 }
 
-.editable.tres {
-  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+/* Configuración › Listas: una tarjeta por lista. */
+.listas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+  gap: var(--esp-3);
+  align-items: start;
+}
+.lista-editable h3 {
+  margin: 0;
+  font-size: var(--txt-base);
+}
+.lista-editable .nota {
+  margin: 2px 0 12px;
+}
+.lista-editable .renglones {
+  display: grid;
+  gap: 6px;
+}
+.lista-editable .renglon-editable {
+  gap: 4px;
+}
+.lista-editable .renglon-editable input[type="checkbox"] {
+  margin-right: 4px;
+}
+.lista-editable .renglon-editable:has(> input:not(:checked)[type="checkbox"]) input[type="text"] {
+  color: var(--faint);
+}
+.lista-editable .renglon-editable .btn {
+  width: var(--alto-control-sm);
+  padding: 0;
+  justify-content: center;
+  border-color: transparent;
+}
+.lista-editable .renglon-editable:first-child [data-subir],
+.lista-editable .renglon-editable:last-child [data-bajar] {
+  visibility: hidden;
+}
+.lista-editable .pie {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
 }
 .filas.en-columnas {
   display: grid;
@@ -1374,9 +1408,6 @@ details[open] > summary {
   }
   .preparar ul {
     columns: 1;
-  }
-  .editable {
-    grid-template-columns: 1fr;
   }
 }
 @media (max-width: 560px) {

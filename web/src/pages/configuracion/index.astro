@@ -12,6 +12,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
   <div id="todo" class="hidden">
     <div class="tabs" role="tablist">
       <button type="button" data-tab="parametros" class="active">Plazos y contacto</button>
+      <button type="button" data-tab="listas">Listas</button>
       <button type="button" data-tab="formulario">Formulario</button>
       <button type="button" data-tab="sugerencias">Contraprestación</button>
       <button type="button" data-tab="comodato">Comodato</button>
@@ -26,6 +27,11 @@ import AppLayout from "../../layouts/AppLayout.astro";
         <div class="login-error hidden" data-error role="alert"></div>
         <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="submit">Guardar</button></div>
       </form>
+    </section>
+
+    <section class="tabpane hidden" data-pane="listas">
+      <p class="nota" style="margin:0 0 14px">Las opciones que se eligen en cada pantalla. Lo destildado deja de ofrecerse y lo ya cargado se sigue viendo igual.</p>
+      <div class="listas" id="listas"></div>
     </section>
 
     <section class="tabpane hidden" data-pane="formulario">
@@ -44,11 +50,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
         </div>
       </div>
       <form id="f-form" class="card pad" style="margin-top:16px" novalidate>
-        <div class="sub-titulo" style="margin-top:0">Qué pueden pedir</div>
-        <p class="nota" style="margin:0 0 10px">Destildá lo que hoy no pueden ofrecer: deja de aparecer en el formulario.</p>
-        <div class="editable tres" id="lista-nec"></div>
-        <button class="btn btn-sm btn-ghost" type="button" id="sumar-nec">Agregar otra cosa</button>
-        <label class="field" style="margin-top:18px"><span>Condiciones de uso</span><textarea name="condiciones" rows="9" maxlength="6000"></textarea><small>Un renglón por condición. Quien pide tiene que aceptarlas.</small></label>
+        <label class="field"><span>Condiciones de uso</span><textarea name="condiciones" rows="9" maxlength="6000"></textarea><small>Un renglón por condición. Quien pide tiene que aceptarlas.</small></label>
         <div class="login-error hidden" data-error role="alert"></div>
         <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="submit">Guardar</button></div>
       </form>
@@ -116,11 +118,11 @@ import AppLayout from "../../layouts/AppLayout.astro";
 
 <script>
   import QRCode from "qrcode";
-  import { pb, type Config, type OpcionNecesidad, type Rol, type Usuario } from "../../lib/pocketbase";
+  import { pb, type Config, type NombreLista, type OpcionNecesidad, type Rol, type Usuario } from "../../lib/pocketbase";
   import { requiereSesion, esDireccion, esAdmin, usuarioActual, NOMBRE_ROL, AYUDA_ROL, aplicarPermisos } from "../../lib/auth";
   import { aviso, esc, fecha, iniciales, colorDe, mensajeDeError, nombreDia } from "../../lib/ui";
-  import { TIPOS_INSTITUCION } from "../../lib/catalogos";
-  import { refrescar } from "../../lib/datos";
+  import { ofrecidas, ponerListas } from "../../lib/catalogos";
+  import { configuracion, refrescar } from "../../lib/datos";
   import { PALABRAS } from "../../lib/comodato";
   import { abrirModal, campo, valores } from "../../lib/modal";
 
@@ -149,6 +151,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
 
   async function guardarConfig(datos: Partial<Config>) {
     cfg = await pb.collection("esp_config").update<Config>(cfg.id, datos);
+    ponerListas(cfg.listas);
     refrescar();
   }
 
@@ -218,36 +221,89 @@ import AppLayout from "../../layouts/AppLayout.astro";
       canvas.replaceWith(Object.assign(document.createElement("p"), { className: "nota", textContent: "No se pudo dibujar el QR acá. Usá «Descargar el QR»." }));
     });
 
-    // Lo que se puede pedir: tildar, renombrar, sumar y sacar.
-    const zona = $("lista-nec");
-    const renglon = (n: OpcionNecesidad) => {
-      const d = document.createElement("div");
-      d.className = "renglon-editable";
-      d.dataset.clave = n.clave;
-      d.innerHTML = `<input type="checkbox" ${n.activa !== false ? "checked" : ""} aria-label="Se ofrece"/><input type="text" maxlength="80" value="${esc(n.nombre)}" aria-label="Nombre"/><button class="btn btn-sm btn-ghost" type="button">Quitar</button>`;
-      d.querySelector("button")!.addEventListener("click", () => d.remove());
-      zona.append(d);
-      return d;
-    };
-    for (const n of cfg.necesidades ?? []) renglon(n);
-    $("sumar-nec").addEventListener("click", () => renglon({ clave: "", nombre: "" }).querySelector<HTMLInputElement>("input[type=text]")!.focus());
     const f = $<HTMLFormElement>("f-form");
     (f.elements.namedItem("condiciones") as HTMLTextAreaElement).value = cfg.condiciones ?? "";
     f.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       errorEn(f);
-      const necesidades = [...zona.querySelectorAll<HTMLElement>("[data-clave]")]
-        .map((d) => ({ clave: d.dataset.clave!, nombre: d.querySelector<HTMLInputElement>("input[type=text]")!.value.trim(), activa: d.querySelector<HTMLInputElement>("input[type=checkbox]")!.checked }))
-        .filter((n) => n.nombre);
       try {
-        await guardarConfig({ necesidades, condiciones: (f.elements.namedItem("condiciones") as HTMLTextAreaElement).value.trim() });
-        zona.innerHTML = "";
-        for (const n of cfg.necesidades) renglon(n);
+        await guardarConfig({ condiciones: (f.elements.namedItem("condiciones") as HTMLTextAreaElement).value.trim() });
         aviso("Formulario guardado");
       } catch (e) {
         errorEn(f, mensajeDeError(e));
       }
     });
+  }
+
+  /* ── Listas ── */
+  const TARJETAS: { clave: NombreLista | "necesidades"; titulo: string; ayuda: string }[] = [
+    { clave: "tipo_evento", titulo: "Tipo de actividad", ayuda: "Al pedir un espacio y al cargar un evento." },
+    { clave: "necesidades", titulo: "Qué necesitan", ayuda: "Sillas, sonido y lo demás que se puede pedir." },
+    { clave: "tipo_institucion", titulo: "Tipo de institución", ayuda: "De acá sale el porcentaje de la contraprestación." },
+    { clave: "tipo_espacio", titulo: "Tipo de espacio", ayuda: "Al cargar un espacio." },
+    { clave: "caracteristicas", titulo: "Qué tiene el espacio", ayuda: "Lo que se ve al elegir un espacio." },
+    { clave: "area", titulo: "Área de las actividades fijas", ayuda: "Al cargar una actividad fija." },
+    { clave: "prioridad", titulo: "Prioridad de las necesidades", ayuda: "De la más importante a la menos importante." },
+  ];
+
+  function listas() {
+    const zona = $("listas");
+    zona.innerHTML = TARJETAS.map(
+      (t) => `<form class="card pad lista-editable" data-lista="${t.clave}" novalidate>
+        <h3>${esc(t.titulo)}</h3><p class="nota">${esc(t.ayuda)}</p>
+        <div class="renglones"></div>
+        <div class="login-error hidden" data-error role="alert"></div>
+        <div class="pie"><button class="btn btn-sm btn-ghost" type="button" data-sumar>Agregar</button><button class="btn btn-sm btn-primary" type="submit" disabled>Guardar</button></div>
+      </form>`,
+    ).join("");
+    for (const t of TARJETAS) {
+      const f = zona.querySelector<HTMLFormElement>(`[data-lista="${t.clave}"]`)!;
+      const caja = f.querySelector<HTMLElement>(".renglones")!;
+      const guardar = f.querySelector<HTMLButtonElement>("[type=submit]")!;
+      const cambio = () => (guardar.disabled = false);
+      const renglon = (o: OpcionNecesidad) => {
+        const d = document.createElement("div");
+        d.className = "renglon-editable";
+        d.dataset.clave = o.clave;
+        d.innerHTML = `<input type="checkbox" ${o.activa !== false ? "checked" : ""} aria-label="Se ofrece" title="Se ofrece"/><input type="text" maxlength="80" value="${esc(o.nombre)}" aria-label="Nombre"/>
+          <button class="btn btn-sm btn-ghost" type="button" data-subir aria-label="Subir" title="Subir">↑</button><button class="btn btn-sm btn-ghost" type="button" data-bajar aria-label="Bajar" title="Bajar">↓</button><button class="btn btn-sm btn-ghost" type="button" data-quitar aria-label="Quitar" title="Quitar">×</button>`;
+        d.querySelector("[data-quitar]")!.addEventListener("click", () => (d.remove(), cambio()));
+        d.querySelector("[data-subir]")!.addEventListener("click", () => (d.previousElementSibling?.before(d), cambio()));
+        d.querySelector("[data-bajar]")!.addEventListener("click", () => (d.nextElementSibling?.after(d), cambio()));
+        return d;
+      };
+      const pintar = () => {
+        caja.replaceChildren(...((t.clave === "necesidades" ? cfg.necesidades : cfg.listas?.[t.clave]) ?? []).map(renglon));
+        guardar.disabled = true;
+      };
+      pintar();
+      caja.addEventListener("input", cambio);
+      f.querySelector("[data-sumar]")!.addEventListener("click", () => {
+        const nuevo = renglon({ clave: "", nombre: "" });
+        // «Otro» queda siempre al final.
+        const ultimo = caja.lastElementChild as HTMLElement | null;
+        if (ultimo && /^otros?\b/i.test(ultimo.querySelector<HTMLInputElement>("input[type=text]")!.value)) ultimo.before(nuevo);
+        else caja.append(nuevo);
+        nuevo.querySelector<HTMLInputElement>("input[type=text]")!.focus();
+      });
+      f.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        errorEn(f);
+        const lista = [...caja.querySelectorAll<HTMLElement>("[data-clave]")]
+          .map((d) => ({ clave: d.dataset.clave!, nombre: d.querySelector<HTMLInputElement>("input[type=text]")!.value.trim(), activa: d.querySelector<HTMLInputElement>("input[type=checkbox]")!.checked }))
+          .filter((o) => o.nombre || o.clave);
+        guardar.disabled = true;
+        try {
+          await guardarConfig(t.clave === "necesidades" ? { necesidades: lista } : { listas: { [t.clave]: lista } as Config["listas"] });
+          pintar();
+          if (t.clave === "tipo_institucion") pintarSugerencias();
+          aviso("Lista guardada");
+        } catch (e) {
+          guardar.disabled = false;
+          errorEn(f, mensajeDeError(e));
+        }
+      });
+    }
   }
 
   /* ── Comodato ── */
@@ -349,21 +405,28 @@ import AppLayout from "../../layouts/AppLayout.astro";
   }
 
   /* ── Sugerencias de contraprestación ── */
-  function sugerencias() {
+  function pintarSugerencias() {
     const s = cfg.sugerencias_contra ?? {};
-    $("campos-sug").innerHTML = Object.entries(TIPOS_INSTITUCION)
+    $("campos-sug").innerHTML = Object.entries(ofrecidas("tipo_institucion"))
       .map(([k, nombre]) => `<div class="renglon-contra"><b>${esc(nombre)}</b>
         <label><input type="number" name="pct_${esc(k)}" min="0" max="100" step="1" value="${cfg.porcentajes_contra?.[k] ?? ""}" placeholder="${cfg.porcentaje_contra}" aria-label="Porcentaje para ${esc(nombre)}"/> %</label>
         <input type="text" name="${esc(k)}" maxlength="1000" value="${esc(s[k] ?? "")}" placeholder="Qué se suele pedir (opcional)" aria-label="Sugerencia para ${esc(nombre)}"/></div>`)
       .join("");
+  }
+
+  function sugerencias() {
+    pintarSugerencias();
     const f = $<HTMLFormElement>("f-sug");
     (f.elements.namedItem("porcentaje_contra") as HTMLInputElement).value = String(cfg.porcentaje_contra ?? 50);
     f.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       errorEn(f);
       const v = valores(f);
-      const limpio: Record<string, string> = {};
-      const pct: Record<string, number> = {};
+      // Lo de un tipo destildado no se ve acá, pero se conserva.
+      const aLaVista = ofrecidas("tipo_institucion");
+      const ocultos = <T,>(o: Record<string, T> | undefined) => Object.fromEntries(Object.entries(o ?? {}).filter(([k]) => !(k in aLaVista)));
+      const limpio: Record<string, string> = ocultos(cfg.sugerencias_contra);
+      const pct: Record<string, number> = ocultos(cfg.porcentajes_contra);
       if (!f.checkValidity()) return errorEn(f, "El porcentaje va de 0 a 100.");
       for (const [k, t] of Object.entries(v)) {
         if (k === "porcentaje_contra" || typeof t !== "string" || !t.trim()) continue;
@@ -482,8 +545,9 @@ import AppLayout from "../../layouts/AppLayout.astro";
     $("todo").classList.remove("hidden");
     aplicarPermisos($("todo"));
     pestañas();
-    cfg = await pb.collection("esp_config").getFirstListItem<Config>("", { requestKey: "cfg" });
+    cfg = await configuracion();
     parametros();
+    listas();
     feriadosPantalla();
     sugerencias();
     formulario();

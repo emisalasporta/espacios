@@ -1,9 +1,10 @@
 /**
- * Los nombres que se muestran para cada opción fija. Las claves son las
- * mismas que guarda el servidor (pb_migrations y pb_hooks/lib_pedidos.js):
- * si se agrega una opción allá, se agrega acá.
+ * Los nombres que se muestran para cada opción. Los estados y los roles son
+ * fijos: la plataforma funciona con ellos y son los mismos del servidor. Las
+ * demás listas se editan en Configuración › Listas; lo que está acá es solo
+ * el punto de partida, hasta que llegan las guardadas (ver ponerListas).
  */
-import type { EstadoPedido, OpcionNecesidad } from "./pocketbase";
+import type { EstadoPedido, Listas, NombreLista, OpcionNecesidad } from "./pocketbase";
 
 type Tono = "good" | "warn" | "bad" | "info" | "neutral";
 
@@ -60,6 +61,7 @@ export const TIPOS_EVENTO: Record<string, string> = {
   institucional: "Institucional",
   comunitario: "Comunitario",
   capacitacion: "Capacitación",
+  evaluaciones: "Evaluaciones",
   otro: "Otro",
 };
 
@@ -106,6 +108,40 @@ export const AREAS: Record<string, string> = {
   entrenamiento: "Entrenamiento",
   otro: "Otro",
 };
+
+/** Cada lista editable, con todas sus opciones (también las destildadas, para leer lo ya cargado). */
+const EDITABLES: Record<NombreLista, Record<string, string>> = {
+  tipo_evento: TIPOS_EVENTO,
+  tipo_institucion: TIPOS_INSTITUCION,
+  tipo_espacio: TIPOS_ESPACIO,
+  caracteristicas: CARACTERISTICAS,
+  area: AREAS,
+  prioridad: PRIORIDADES,
+};
+const apagadas: Partial<Record<NombreLista, Set<string>>> = {};
+
+/** Pone los nombres y el orden que se guardaron en Configuración › Listas. */
+export function ponerListas(listas?: Partial<Listas> | null): void {
+  for (const k of Object.keys(EDITABLES) as NombreLista[]) {
+    const l = listas?.[k];
+    if (!Array.isArray(l) || !l.length) continue;
+    const tabla = EDITABLES[k];
+    for (const c of Object.keys(tabla)) delete tabla[c];
+    for (const o of l) tabla[o.clave] = o.nombre;
+    apagadas[k] = new Set(l.filter((o) => o.activa === false).map((o) => o.clave));
+  }
+}
+
+/** Las opciones que se ofrecen hoy (más las que ya estaban elegidas). */
+export function ofrecidas(lista: NombreLista, elegidas: (string | undefined)[] = []): Record<string, string> {
+  return Object.fromEntries(Object.entries(EDITABLES[lista]).filter(([k]) => !apagadas[lista]?.has(k) || elegidas.includes(k)));
+}
+
+/** Qué lugar ocupa una prioridad: 0 es la primera de la lista, la más importante. */
+export function lugarDePrioridad(clave?: string): number {
+  const i = Object.keys(PRIORIDADES).indexOf(clave || "");
+  return i < 0 ? Object.keys(PRIORIDADES).length / 2 : i;
+}
 
 export const DIAS: Record<string, string> = {
   lun: "Lun", mar: "Mar", mie: "Mié", jue: "Jue", vie: "Vie", sab: "Sáb", dom: "Dom",

@@ -23,7 +23,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
   import { pb, type Espacio, type Necesidad, type Pedido, type Recibido, type Sede } from "../../lib/pocketbase";
   import { requiereSesion, puedeGestionar, esResponsable, usuarioActual, veTodo } from "../../lib/auth";
   import { esc, enlace, fecha, mensajeDeError, montoARS } from "../../lib/ui";
-  import { codigoCorto } from "../../lib/catalogos";
+  import { PRIORIDADES, codigoCorto, lugarDePrioridad, nombreDe } from "../../lib/catalogos";
   import { listaEspacios, listaSedes } from "../../lib/datos";
   import { faltan, ordenar } from "../../lib/contraprestacion";
   import { abrirModal, campo, valores } from "../../lib/modal";
@@ -62,7 +62,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
       : comprometida.length
         ? `<span class="pill info">Pedida en ${comprometida.map((p) => codigoCorto(p.numero)).join(", ")}</span>`
         : n.clase === "fija"
-          ? `<span class="pill ${n.prioridad === "alta" ? "warn" : "neutral"}">Prioridad ${esc((n.prioridad || "media").toLowerCase())}</span>`
+          ? `<span class="pill ${lugarDePrioridad(n.prioridad) === 0 ? "warn" : "neutral"}">Prioridad ${esc(nombreDe(PRIORIDADES, n.prioridad).toLowerCase())}</span>`
           : `<span class="pill bad">Hace falta ya</span>`;
     const cuerpo = `<span class="txt"><b>${esc(n.nombre)}</b><span>${esc(detalle)}</span></span><span class="lado">${lado}</span>`;
     return puedeEditar() ? `<button type="button" class="fila boton" data-id="${esc(n.id)}">${cuerpo}</button>` : `<div class="fila">${cuerpo}</div>`;

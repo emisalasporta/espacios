@@ -11,18 +11,13 @@
  */
 
 const A = require(`${__hooks}/lib_agenda.js`);
+const L = require(`${__hooks}/lib_listas.js`);
 
 const ROLES_GESTION = ["admin", "director", "equipo"];
 /** Quiénes cargan pedidos que llegan por nota, teléfono o en persona. */
 const ROLES_CARGA = ["admin", "director", "equipo", "mesa"];
 const ROLES_DIRECCION = ["admin", "director"];
 const ROLES_LECTURA = ["admin", "director", "equipo", "autoridad", "integracion"];
-
-const TIPOS_INSTITUCION = [
-  "club", "liga_federacion", "escuela_publica", "escuela_privada", "estado",
-  "municipio", "organizacion_social", "empresa", "particular", "otro",
-];
-const TIPOS_EVENTO = ["deportivo", "escolar", "cultural", "institucional", "comunitario", "capacitacion", "otro"];
 
 const NOMBRE_ESTADO = {
   pendiente: "Pendiente",
@@ -144,6 +139,7 @@ function config(app) {
     feriados: Array.isArray(feriados) ? feriados.filter(A.esFecha) : [],
     sugerencias: sugerencias && typeof sugerencias === "object" ? sugerencias : {},
     necesidades: Array.isArray(necesidades) ? necesidades.filter((n) => n && n.clave && n.nombre) : [],
+    listas: L.leer(r),
     condiciones: r.getString("condiciones"),
     dias_aviso: r.getInt("dias_aviso"),
     dias_seguro_antes: r.getInt("dias_seguro_antes"),
@@ -358,7 +354,7 @@ function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
   }
 
   if (d.institucion_nombre.length < 2) errores.push("Falta el nombre de la institución (o tu nombre, si es un pedido particular).");
-  if (!rolTiene(d.institucion_tipo, TIPOS_INSTITUCION)) errores.push("Elegí qué tipo de institución es.");
+  if (!L.vale(cfg.listas.tipo_institucion, d.institucion_tipo)) errores.push("Elegí qué tipo de institución es.");
   if (d.solicitante_nombre.length < 2) errores.push("Falta el nombre de quien hace el pedido.");
   const digitos = d.solicitante_telefono.replace(/\D/g, "");
   if (digitos.length < 7) errores.push("Falta un teléfono de contacto (con código de área).");
@@ -367,7 +363,7 @@ function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
   if (!d.solicitante_email && !esEquipo) errores.push("Falta el correo: ahí te vamos a ir contando cómo va el pedido.");
   if (!d.acepta_condiciones && !esEquipo) errores.push("Falta aceptar las condiciones de uso.");
   if (d.titulo.length < 2) errores.push("Falta el nombre del evento.");
-  if (!rolTiene(d.tipo_evento, TIPOS_EVENTO)) errores.push("Elegí el tipo de evento.");
+  if (!L.vale(cfg.listas.tipo_evento, d.tipo_evento)) errores.push("Elegí el tipo de actividad.");
 
   const n = Number(c.asistentes);
   if (c.asistentes === undefined || c.asistentes === null || c.asistentes === "") {
@@ -1064,8 +1060,6 @@ module.exports = {
   ROLES_CARGA,
   ROLES_DIRECCION,
   ROLES_LECTURA,
-  TIPOS_INSTITUCION,
-  TIPOS_EVENTO,
   NOMBRE_ESTADO,
   PASOS,
   CONFIRMADOS,

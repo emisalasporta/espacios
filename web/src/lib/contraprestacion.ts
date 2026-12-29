@@ -5,6 +5,7 @@
  */
 import type { Config, ItemContra, Necesidad, Pedido } from "./pocketbase";
 import { diasDe } from "./alertas";
+import { lugarDePrioridad } from "./catalogos";
 
 /** Horas totales del evento (sin contar el armado). */
 type Fechas = Pick<Pedido, "fecha_desde" | "fecha_hasta" | "hora_inicio" | "hora_fin" | "dias_semana">;
@@ -50,11 +51,9 @@ export function faltan(n: Necesidad): number {
   return Math.max(0, Math.max(1, n.cantidad ?? 1) - (n.recibido ?? 0));
 }
 
-const PESO: Record<string, number> = { alta: 1, media: 2, baja: 3 };
-
 /** Primero lo urgente, después lo de siempre por prioridad; antes lo de la sede. */
 export function ordenar(lista: Necesidad[], sede = ""): Necesidad[] {
-  const peso = (n: Necesidad) => (n.clase === "variable" ? 0 : (PESO[n.prioridad || "media"] ?? 2)) * 2 + (n.sede === sede ? 0 : 1);
+  const peso = (n: Necesidad) => (n.clase === "variable" ? 0 : 1 + lugarDePrioridad(n.prioridad)) * 2 + (n.sede === sede ? 0 : 1);
   return [...lista].sort((a, b) => peso(a) - peso(b) || a.nombre.localeCompare(b.nombre, "es"));
 }
 
