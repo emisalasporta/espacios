@@ -211,9 +211,9 @@ function validarHorario(p) {
       if (p.dias_semana.some((d) => DIAS.indexOf(d) < 0)) errores.push("Los días de la semana no son válidos.");
       else if (p.dias_semana.indexOf(diaSemana(p.fecha_desde)) < 0) errores.push("El primer día tiene que caer en uno de los días de la semana elegidos.");
       else if (p.fecha_hasta === p.fecha_desde) errores.push("Si se repite cada semana, indicá hasta qué día.");
-      else if (diasEntre(p.fecha_desde, p.fecha_hasta) > 366) errores.push("Un pedido que se repite puede durar hasta un año.");
+      else if (diasEntre(p.fecha_desde, p.fecha_hasta) > 366) errores.push("Lo que se repite cada semana puede durar hasta un año.");
     } else if (diasEntre(p.fecha_desde, p.fecha_hasta) > 60)
-      errores.push("Un pedido no puede abarcar más de 60 días seguidos. Si es algunos días por semana, marcá «Se repite cada semana».");
+      errores.push("No se pueden pedir más de 60 días seguidos. Si es algunos días por semana, marcá «Se repite cada semana».");
   }
   if (!esHora(p.hora_inicio)) errores.push("Falta la hora de inicio.");
   if (!esHora(p.hora_fin)) errores.push("Falta la hora de finalización.");

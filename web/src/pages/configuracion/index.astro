@@ -82,7 +82,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
         <div class="disp warn" id="com-aviso" style="margin:0 0 16px"><p>Este modelo lo tiene que revisar el área legal antes de usarlo.</p></div>
         <div class="con-ayuda">
         <label class="field"><span>Texto del comodato</span><textarea name="comodato_texto" rows="22" maxlength="20000"></textarea></label>
-        <div><div class="sub-titulo" style="margin-top:0">Se completa solo</div><p class="nota" style="margin:0 0 8px">Lo que va entre llaves se reemplaza con los datos del pedido. El primer renglón es el título.</p><div id="palabras" class="palabras"></div></div>
+        <div><div class="sub-titulo" style="margin-top:0">Se completa solo</div><p class="nota" style="margin:0 0 8px">Lo que va entre llaves se reemplaza con los datos del evento. El primer renglón es el título.</p><div id="palabras" class="palabras"></div></div>
         </div>
         <div class="opciones">
           <label class="chk"><input type="checkbox" name="comodato_revisado" data-bool /> Ya lo revisó el área legal</label>
@@ -96,7 +96,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     <section class="tabpane hidden" data-pane="correos">
       <form id="f-cor" class="card pad" novalidate>
         <div id="cor-estado"></div>
-        <label class="field" style="margin-top:16px"><span>A quién avisarle del equipo</span><input name="correo_avisos" maxlength="500" placeholder="correo@ejemplo.com, otro@ejemplo.com" /><small>Reciben cada pedido nuevo que entra por el formulario y el resumen de los lunes. Separados por coma.</small></label>
+        <label class="field" style="margin-top:16px"><span>A quién avisarle del equipo</span><input name="correo_avisos" maxlength="500" placeholder="correo@ejemplo.com, otro@ejemplo.com" /><small>Reciben cada evento nuevo que entra por el formulario y el resumen de los lunes. Separados por coma.</small></label>
         <div class="opciones"><label class="chk"><input type="checkbox" name="resumen_semanal" data-bool /> Mandar cada lunes el resumen de la semana al encargado de cada sede</label></div>
         <div class="login-error hidden" data-error role="alert"></div>
         <div class="toolbar" style="margin-top:12px"><button class="btn btn-primary" type="submit">Guardar</button></div>
@@ -296,7 +296,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     });
     const s = await pb.send<{ correo: boolean; remitente: string }>("/api/espacios/sistema", { method: "GET", requestKey: null });
     $("cor-estado").innerHTML = s.correo
-      ? `<div class="disp good" style="margin:0"><b>El correo automático está prendido</b><p>Sale desde ${esc(s.remitente)} cuando entra un pedido, cuando pasa a evaluación y cuando se aprueba. Si es inviable no se escribe: se llama.</p></div>
+      ? `<div class="disp good" style="margin:0"><b>El correo automático está prendido</b><p>Sale desde ${esc(s.remitente)} cuando entra un evento, cuando pasa a evaluación y cuando se aprueba. Si es inviable no se escribe: se llama.</p></div>
          <button class="btn btn-sm btn-ghost" type="button" id="probar-correo" style="margin-top:10px">Mandarme una prueba</button>`
       : `<div class="disp warn" style="margin:0"><b>El correo automático está apagado</b><p>Falta conectar una cuenta de correo en el servidor. Mientras tanto, cada aviso queda escrito en la ficha para mandarlo por WhatsApp o correo.</p></div>`;
     document.getElementById("probar-correo")?.addEventListener("click", async () => {

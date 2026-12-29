@@ -37,10 +37,10 @@ import AppLayout from "../../layouts/AppLayout.astro";
     if (i) {
       const peds = await pb.collection("esp_pedidos").getList<Pedido>(1, 8, { filter: pb.filter("institucion = {:i}", { i: i.id }), sort: "-fecha_desde", requestKey: null });
       historia = peds.items.length
-        ? `<div class="sub-titulo">Últimos pedidos (${peds.totalItems})</div><div class="filas">${peds.items
+        ? `<div class="sub-titulo">Últimos eventos (${peds.totalItems})</div><div class="filas">${peds.items
             .map((p) => `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}"><span class="txt"><b>${codigoCorto(p.numero)} · ${esc(p.titulo)}</b><span>${esc(fecha(p.fecha_desde))}</span></span><span class="lado">${pillEstado(p.estado)}</span></a>`)
             .join("")}</div>`
-        : `<p class="nota">Todavía no tiene pedidos.</p>`;
+        : `<p class="nota">Todavía no tiene eventos.</p>`;
     }
     const g = puedeGestionar();
     abrirModal({
@@ -72,7 +72,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
             }
           : undefined,
       textoBorrar: "Eliminar",
-      confirmarBorrar: "¿Eliminar esta institución? Solo se puede si no tiene pedidos.",
+      confirmarBorrar: "¿Eliminar esta institución? Solo se puede si no tiene eventos.",
     });
   }
 
@@ -97,7 +97,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
                 <span class="lado">${i.tipo ? `<span class="pill neutral">${esc(nombreDe(TIPOS_INSTITUCION, i.tipo))}</span>` : ""}</span></button>`,
             )
             .join("")
-        : `<div class="vacio">${q || tipo.value ? "No hay instituciones con ese filtro." : "Todavía no hay instituciones. Se crean solas cuando llega un pedido."}</div>`;
+        : `<div class="vacio">${q || tipo.value ? "No hay instituciones con ese filtro." : "Todavía no hay instituciones. Se crean solas cuando llega un evento."}</div>`;
       lista.querySelectorAll<HTMLButtonElement>("[data-id]").forEach((b) =>
         b.addEventListener("click", () => abrir(cargadas.find((i) => i.id === b.dataset.id)).catch((e) => aviso(mensajeDeError(e), "error"))),
       );

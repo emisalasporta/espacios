@@ -115,11 +115,11 @@ function recordatorio(p, d, que) {
 /** Aviso interno: entró un pedido por el formulario. */
 function pedidoNuevo(p, d) {
   return {
-    asunto: "Pedido nuevo " + p.codigo + ": " + p.titulo,
+    asunto: "Evento nuevo " + p.codigo + ": " + p.titulo,
     texto: [
-      "Entró un pedido nuevo.",
+      "Entró un evento nuevo.",
       p.titulo + "\n" + p.institucion_nombre + "\n" + lugar(d) + ", " + cuando(p) + "\n" + (p.asistentes ? p.asistentes + " personas" : ""),
-      (d.se_pisa ? "Se pisa con otra actividad o pedido.\n" : "") + "Hay que responder antes del " + dia(p.responder_antes) + ".",
+      (d.se_pisa ? "Se pisa con otra actividad o evento.\n" : "") + "Hay que responder antes del " + dia(p.responder_antes) + ".",
       d.ficha,
     ].join("\n\n"),
   };

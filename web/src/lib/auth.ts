@@ -59,9 +59,9 @@ export const NOMBRE_ROL: Record<Rol, string> = {
 
 export const AYUDA_ROL: Record<Rol, string> = {
   admin: "Todo, incluidos los usuarios.",
-  director: "Todo lo operativo: espacios, configuración, reabrir y borrar pedidos.",
-  equipo: "Evalúa los pedidos, avisa a las instituciones y controla comodatos, contraprestaciones y tareas.",
-  mesa: "Carga los pedidos que llegan por nota o en persona y dice cómo van. No ve contraprestaciones ni necesidades.",
+  director: "Todo lo operativo: espacios, configuración, reabrir y borrar eventos.",
+  equipo: "Evalúa los eventos, avisa a las instituciones y controla comodatos, contraprestaciones y tareas.",
+  mesa: "Carga los eventos que llegan por nota o en persona y dice cómo van. No ve contraprestaciones ni necesidades.",
   responsable: "Ve el calendario, carga las actividades fijas de sus espacios, lo que falta en su sede y cómo devolvieron el lugar.",
   autoridad: "Ve todo, no cambia nada.",
   integracion: "Para conectar esta plataforma con otro sistema. Solo lectura.",

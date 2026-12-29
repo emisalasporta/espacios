@@ -68,7 +68,7 @@ onRecordDeleteRequest((e) => {
 
 onRecordDeleteRequest((e) => {
   const hay = e.app.findRecordsByFilter("esp_pedidos", "espacio = {:id}", "", 1, 0, { id: e.record.id });
-  if (hay.length) throw new BadRequestError("El espacio tiene pedidos cargados. Desactivalo en vez de borrarlo.");
+  if (hay.length) throw new BadRequestError("El espacio tiene eventos cargados. Desactivalo en vez de borrarlo.");
   e.next();
 }, "esp_espacios");
 
@@ -107,7 +107,7 @@ onRecordUpdateRequest((e) => {
 
 onRecordDeleteRequest((e) => {
   const hay = e.app.findRecordsByFilter("esp_pedidos", "institucion = {:id}", "", 1, 0, { id: e.record.id });
-  if (hay.length) throw new BadRequestError("La institución tiene pedidos cargados: no se puede borrar.");
+  if (hay.length) throw new BadRequestError("La institución tiene eventos cargados: no se puede borrar.");
   e.next();
 }, "esp_instituciones");
 

@@ -537,10 +537,10 @@ test("calendario: el equipo ve todo; los demás, lo confirmado", async () => {
 test("el historial cuenta quién hizo cada cosa", async () => {
   const r = await S.api("GET", `/api/collections/esp_historial/records?perPage=200&sort=created`, { token: T.director });
   const res = r.datos.items.map((i) => `${i.quien_nombre}: ${i.resumen}`);
-  assert.ok(res.includes("Formulario público: Cargó el pedido E-001 (Acto de fin de año)"), res.join("\n"));
-  assert.ok(res.includes("Persona equipo: Pasó el pedido E-001 a «Aprobado»"), res.join("\n"));
-  assert.ok(res.includes("Persona director: Pasó el pedido E-001 a «En evaluación»"), res.join("\n"));
-  assert.ok(res.includes("Persona equipo: Marcó que avisó a la institución del pedido E-001"), res.join("\n"));
+  assert.ok(res.includes("Formulario público: Cargó el evento E-001 (Acto de fin de año)"), res.join("\n"));
+  assert.ok(res.includes("Persona equipo: Pasó el evento E-001 a «Aprobado»"), res.join("\n"));
+  assert.ok(res.includes("Persona director: Pasó el evento E-001 a «En evaluación»"), res.join("\n"));
+  assert.ok(res.includes("Persona equipo: Marcó que avisó a la institución del evento E-001"), res.join("\n"));
   assert.ok(res.some((x) => x.endsWith("Entró al sistema")));
   assert.ok(!JSON.stringify(r.datos).includes("nuevaclave456"));
   const w = await S.api("POST", "/api/collections/esp_historial/records", { token: T.admin, cuerpo: { resumen: "trucho", accion: "crear" } });

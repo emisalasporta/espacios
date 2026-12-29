@@ -8,7 +8,7 @@ import AppLayout from "../layouts/AppLayout.astro";
 
 <AppLayout titulo="Inicio" subtitulo="Lo que hay que mirar hoy">
   <div class="toolbar" data-solo="carga">
-    <a class="btn btn-primary" href="/pedidos/nuevo/">Cargar un pedido</a>
+    <a class="btn btn-primary" href="/pedidos/nuevo/">Cargar un evento</a>
     <a class="btn btn-ghost" href="/calendario/">Ver el calendario</a>
   </div>
   <div id="preparar"></div>
@@ -136,7 +136,7 @@ import AppLayout from "../layouts/AppLayout.astro";
           siVacio: puedeGestionar() ? "tareas" : "",
         },
       ],
-      "Está todo al día: no hay pedidos esperando.",
+      "Está todo al día: no hay eventos por responder.",
     );
     if (esDireccion()) await preparar();
   }
@@ -152,9 +152,9 @@ import AppLayout from "../layouts/AppLayout.astro";
     dibujar(
       [
         { titulo: "Vienen a firmar el comodato", filas: firmar.map((a) => filaAlerta(a, hoy, espacios)), siVacio: "" },
-        { titulo: "Últimos pedidos", filas: pedidos.slice(0, 20).map((p) => fila(p, espacios, pillEstado(p.estado))), siVacio: "" },
+        { titulo: "Últimos eventos", filas: pedidos.slice(0, 20).map((p) => fila(p, espacios, pillEstado(p.estado))), siVacio: "" },
       ],
-      "Todavía no hay pedidos cargados.",
+      "Todavía no hay eventos cargados.",
     );
   }
 

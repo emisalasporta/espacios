@@ -601,7 +601,7 @@ function antesDeGuardar(app, r, quien, cuerpo) {
 
   // 2) Institución: si se cambia, el nombre guardado acompaña.
   if (r.getString("institucion") !== antes.getString("institucion")) {
-    if (!r.getString("institucion")) errores.push("El pedido tiene que tener una institución.");
+    if (!r.getString("institucion")) errores.push("El evento tiene que tener una institución.");
     else {
       try {
         r.set("institucion_nombre", app.findRecordById("esp_instituciones", r.getString("institucion")).getString("nombre"));
@@ -709,7 +709,7 @@ function antesDeGuardar(app, r, quien, cuerpo) {
     if (posibles.indexOf(a) < 0) {
       errores.push(`No se puede pasar de «${NOMBRE_ESTADO[de] || de}» a «${NOMBRE_ESTADO[a] || a}».`);
     } else if (REABRIR[de] && REABRIR[de].indexOf(a) >= 0 && !rolTiene(rol, ROLES_DIRECCION)) {
-      errores.push("Reabrir un pedido que ya estaba cerrado lo puede hacer solo la dirección.");
+      errores.push("Reabrir un evento que ya estaba cerrado lo puede hacer solo la dirección.");
     }
 
     if (a === "inviable") {

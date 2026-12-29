@@ -325,7 +325,7 @@ test("El comodato se imprime con los datos, sin decir qué se pide a cambio", as
   sinErrores(p);
   p.cerrar();
   // La constancia no se da antes de tiempo.
-  const c = await pagina(`/imprimir/?tipo=constancia&id=${ids.pedido}`, admin, (p) => /cuando el pedido está completado/.test(p.texto("#hoja")));
+  const c = await pagina(`/imprimir/?tipo=constancia&id=${ids.pedido}`, admin, (p) => /cuando el evento está completado/.test(p.texto("#hoja")));
   assert.ok(c.$("#imprimir").disabled);
   c.cerrar();
   const k = await pagina(`/imprimir/?tipo=cartel`, admin, (p) => p.$("#hoja svg"));
@@ -564,7 +564,7 @@ test("Responsable: ve sus espacios y solo lo aprobado; no ve la gestión", async
 
   const p = await pagina("/", s, (p) => p.texto("main").includes("Cancha 1"));
   assert.doesNotMatch(p.texto("main"), /Acto de fin de año/);
-  assert.ok(!p.$('a[href="/pedidos/"]'), "el menú no debería mostrar Pedidos");
+  assert.ok(!p.$('a[href="/pedidos/"]'), "el menú no debería mostrar Eventos");
   assert.ok(!p.$('a[href="/configuracion/"]'), "el menú no debería mostrar Configuración");
   sinErrores(p);
   p.cerrar();
@@ -608,10 +608,10 @@ test("Autoridad: ve el pedido pero sin botones para cambiarlo", async () => {
 test("Instituciones e historial muestran lo cargado", async () => {
   const p = await pagina("/instituciones/", admin, (p) => p.texto("#lista").includes("Club Atlético Las Pirquitas"));
   p.clic(p.$("#lista [data-id]"));
-  await p.esperar(() => p.modal()?.textContent.includes("Últimos pedidos"), 4000, "ficha de la institución");
+  await p.esperar(() => p.modal()?.textContent.includes("Últimos eventos"), 4000, "ficha de la institución");
   sinErrores(p);
   p.cerrar();
-  const h = await pagina("/historial/", admin, (p) => p.texto("#lista").includes("Pedido"));
+  const h = await pagina("/historial/", admin, (p) => p.texto("#lista").includes("Evento"));
   const sel = h.$("#seccion");
   sel.value = "Bloqueos";
   sel.dispatchEvent(new h.window.Event("change"));
@@ -670,8 +670,8 @@ test("Equipo: puede bajar lo aprobado pero no reabrir ni ver la configuración",
 
 test("Mesa de entrada: carga pedidos y ve cómo van, sin contraprestaciones ni necesidades", async () => {
   const s = await persona("mesa@prueba.local", "mesa12345678", "Mica Mesa", "mesa");
-  const p = await pagina("/", s, (p) => p.texto("#paneles").includes("Últimos pedidos"));
-  assert.ok(p.boton("Cargar un pedido"));
+  const p = await pagina("/", s, (p) => p.texto("#paneles").includes("Últimos eventos"));
+  assert.ok(p.boton("Cargar un evento"));
   assert.ok(p.$('.sidebar a[href="/pedidos/"]'));
   for (const r of ["/necesidades/", "/configuracion/", "/historial/"]) assert.ok(!p.$(`.sidebar a[href="${r}"]`), "el menú de la mesa no muestra " + r);
   sinErrores(p);
@@ -721,4 +721,24 @@ test("El ciclo se cierra: evento hecho, espacio devuelto, completado y constanci
   assert.doesNotMatch(c.texto("#hoja"), /Lavandina|Canilla/);
   sinErrores(c);
   c.cerrar();
+});
+
+test("El equipo lee siempre «evento»; Eventos y Actividades fijas van juntos en el menú", async () => {
+  const historia = await srv.api("GET", "/api/collections/esp_historial/records?perPage=200", { token: admin.token });
+  for (const h of historia.datos.items) assert.doesNotMatch(h.resumen, /\bpedidos?\b/i, h.resumen);
+  for (const ruta of ["/", "/pedidos/", "/pedidos/nuevo/", `/pedidos/ficha/?id=${ids.pedido}`, "/calendario/", "/semana/", "/tareas/", "/espacios/", `/espacios/ficha/?id=${ids.cancha}`, "/actividades/", "/bloqueos/", "/necesidades/", "/instituciones/", "/historial/", "/configuracion/"]) {
+    const p = await pagina(ruta, admin, (p) => p.$(".sidebar .count") && ![...p.$$("main *")].some((e) => !e.children.length && /^Cargando…$/.test(e.textContent.trim()) && !e.closest(".hidden")), ruta);
+    await new Promise((r) => setTimeout(r, 250));
+    const menu = [...p.$$(".sidebar .nav a")].map((a) => a.textContent.trim().replace(/\s+\d+$/, ""));
+    assert.deepEqual(menu.slice(0, 3), ["Inicio", "Eventos", "Actividades fijas"], ruta);
+    assert.match(p.document.title + p.texto(".topbar"), /^(?!.*\bpedidos?\b)/i, ruta);
+    // Lo que se le manda a la institución sí dice «pedido»; «Otros pedidos» es una opción de lo que necesitan.
+    p.$$(".mensaje, script, style, textarea").forEach((e) => e.remove());
+    const dice = p.texto("main").replace(/Otros pedidos/g, "").match(/.{0,40}\bpedidos?\b.{0,40}/i);
+    assert.equal(dice, null, `${ruta}: ${dice}`);
+    p.cerrar();
+  }
+  const publico = await pagina("/pedir/", null, (p) => !p.$("#zonaFormulario").classList.contains("hidden"));
+  assert.match(publico.texto("main"), /Mandar el pedido/);
+  publico.cerrar();
 });

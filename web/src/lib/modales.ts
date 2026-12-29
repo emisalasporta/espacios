@@ -88,7 +88,7 @@ export function modalEspacio(o: { espacio?: Espacio; sede?: string; sedes: Sede[
           try {
             await pb.collection("esp_espacios").delete(e.id);
           } catch (er) {
-            if ((er as { status?: number }).status === 400) throw new Error("Tiene pedidos o bloqueos cargados: no se puede borrar. Destildá «Activo» para darlo de baja.");
+            if ((er as { status?: number }).status === 400) throw new Error("Tiene eventos o bloqueos cargados: no se puede borrar. Destildá «Activo» para darlo de baja.");
             throw er;
           }
           aviso("Espacio eliminado");
@@ -96,7 +96,7 @@ export function modalEspacio(o: { espacio?: Espacio; sede?: string; sedes: Sede[
         }
       : undefined,
     textoBorrar: "Eliminar espacio",
-    confirmarBorrar: "¿Eliminar este espacio y sus actividades fijas? Si tiene pedidos no se va a poder: en ese caso conviene darlo de baja.",
+    confirmarBorrar: "¿Eliminar este espacio y sus actividades fijas? Si tiene eventos no se va a poder: en ese caso conviene darlo de baja.",
   });
 }
 
@@ -228,7 +228,7 @@ export function modalTarea(o: { tarea?: Tarea; pedido?: Pedido; usuarios: Usuari
           ${campo("Hasta cuándo", `<input type="date" name="vence" value="${esc(t?.vence ?? o.vence ?? "")}"/>`)}
           ${campo("Cómo va", `<select name="estado">${opciones(Object.fromEntries(Object.entries(ESTADOS_TAREA).map(([k, v]) => [k, v.nombre])), t?.estado ?? "por_hacer")}</select>`)}
         </div>
-        ${p && t ? `<p class="nota">Es del pedido <a href="${enlace("/pedidos/ficha", { id: p.id })}">${codigoCorto(p.numero)} · ${esc(p.titulo)}</a></p>` : ""}`,
+        ${p && t ? `<p class="nota">Es del evento <a href="${enlace("/pedidos/ficha", { id: p.id })}">${codigoCorto(p.numero)} · ${esc(p.titulo)}</a></p>` : ""}`,
     alGuardar: async (f) => {
       const v = valores(f);
       if (t) await pb.collection("esp_tareas").update(t.id, v);

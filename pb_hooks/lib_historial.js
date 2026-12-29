@@ -125,18 +125,18 @@ function resumen(app, accion, r, cambios, cuerpo) {
   switch (c) {
     case "esp_pedidos": {
       const num = codigoDe(r);
-      if (accion === "estado") return `Pasó el pedido ${num} a «${ESTADOS[r.getString("estado")] || r.getString("estado")}»`;
+      if (accion === "estado") return `Pasó el evento ${num} a «${ESTADOS[r.getString("estado")] || r.getString("estado")}»`;
       if (accion === "editar" && cambios && cambios.avisado && r.getBool("avisado"))
-        return r.getString("estado") === "inviable" ? `Marcó que llamó por el pedido ${num}` : `Marcó que avisó a la institución del pedido ${num}`;
+        return r.getString("estado") === "inviable" ? `Marcó que llamó por el evento ${num}` : `Marcó que avisó a la institución del evento ${num}`;
       if (accion === "editar" && cambios) {
         const hizo = [];
         if (cambios.convenio_firmado && r.getBool("convenio_firmado")) hizo.push("comodato firmado");
         if (cambios.seguro_presentado && r.getBool("seguro_presentado")) hizo.push("seguro presentado");
         if (cambios.contra_entregada && r.getBool("contra_entregada")) hizo.push("contraprestación recibida");
         if (cambios.devolucion && r.getString("devolucion")) hizo.push(r.getString("devolucion") === "bien" ? "espacio devuelto en condiciones" : "espacio devuelto con daños");
-        if (hizo.length) return `Pedido ${num}: ${hizo.join(", ")}`;
+        if (hizo.length) return `Evento ${num}: ${hizo.join(", ")}`;
       }
-      return tres([`Cargó el pedido ${num} (${nom})`, `Editó el pedido ${num}`, `Borró el pedido ${num} (${nom})`]);
+      return tres([`Cargó el evento ${num} (${nom})`, `Editó el evento ${num}`, `Borró el evento ${num} (${nom})`]);
     }
     case "esp_tareas":
       if (accion === "editar" && r.getString("estado") === "hecha" && cambios && cambios.estado) return `Terminó la tarea «${nom}»`;

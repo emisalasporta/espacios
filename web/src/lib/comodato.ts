@@ -20,7 +20,7 @@ export const PALABRAS: Record<string, string> = {
   armado: "el día de armado, si hay",
   personas: "cuántas personas",
   inventariables: "los bienes con número de inventario, si se decidió nombrarlos",
-  codigo: "el código del pedido",
+  codigo: "el código del evento",
   anio: "el año",
 };
 

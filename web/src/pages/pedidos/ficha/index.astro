@@ -9,7 +9,7 @@
 import AppLayout from "../../../layouts/AppLayout.astro";
 ---
 
-<AppLayout titulo="Pedido">
+<AppLayout titulo="Evento">
   <div id="zona"><div class="vacio">Cargando…</div></div>
 </AppLayout>
 
@@ -74,7 +74,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     if (a === "aprobado") {
       const conCorreo = ayuda?.correo_activo && p.solicitante_email;
       abrirModal({
-        titulo: "Aprobar el pedido",
+        titulo: "Aprobar el evento",
         textoGuardar: "Aprobar",
         ancho: "chico",
         cuerpo: `<p class="nota" style="margin-top:0">Entra en el calendario de todos y se arman las tareas de preparación. ${
@@ -89,7 +89,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
           disp = null;
           await guardar(
             { estado: "aprobado", convenio_vence: v.convenio_vence, seguro_vence: v.seguro_vence, ...(v.conflicto_motivo ? { conflicto_motivo: v.conflicto_motivo } : {}) },
-            "Pedido aprobado",
+            "Evento aprobado",
           );
         },
       });
@@ -111,10 +111,10 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     } else if (a === "completado") {
       const falta = faltaParaCompletar(p);
       if (falta.length) return aviso(`Para completarlo falta ${falta.join(" y ")}.`, "error");
-      guardar({ estado: "completado" }, "Pedido completado").catch(fallo);
+      guardar({ estado: "completado" }, "Evento completado").catch(fallo);
     } else if (REABRIR[p.estado] === a) {
-      confirmar(`¿Reabrir este pedido? Vuelve a «${ESTADOS[a].nombre}» y queda anotado en el historial.`, "Sí, reabrir").then((ok) => {
-        if (ok) guardar({ estado: a }, "Pedido reabierto").catch(fallo);
+      confirmar(`¿Reabrir este evento? Vuelve a «${ESTADOS[a].nombre}» y queda anotado en el historial.`, "Sí, reabrir").then((ok) => {
+        if (ok) guardar({ estado: a }, "Evento reabierto").catch(fallo);
       });
     } else if (a === "evaluacion") {
       const yo = usuarioActual()!;
@@ -186,7 +186,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
               .map((d) => `<p><a href="${enlace("/pedidos/ficha", { id: d.id })}">${esc(d.codigo)} · ${esc(d.titulo)}</a> (${esc(fecha(d.fecha))}): debe ${esc(d.debe)}.</p>`)
               .join("")}</div>`
           : ayuda?.antecedentes.cumplidos
-            ? `<p class="nota">Antes cumplió con ${ayuda.antecedentes.cumplidos === 1 ? "un pedido" : `${ayuda.antecedentes.cumplidos} pedidos`}.</p>`
+            ? `<p class="nota">Antes cumplió con ${ayuda.antecedentes.cumplidos === 1 ? "un evento" : `${ayuda.antecedentes.cumplidos} eventos`}.</p>`
             : ""
       }
       ${interno}
@@ -447,7 +447,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     if (!disp || p.estado === "inviable" || p.estado === "finalizado" || p.estado === "completado") return "";
     const conf = disp.conflictos ?? [];
     if (!conf.length) {
-      return `<div class="caja"><h3>Con qué se pisa <span class="pill good">Con nada</span></h3><p class="nota" style="margin:0">En ese horario no hay actividades, bloqueos ni otros pedidos.</p></div>`;
+      return `<div class="caja"><h3>Con qué se pisa <span class="pill good">Con nada</span></h3><p class="nota" style="margin:0">En ese horario no hay actividades, bloqueos ni otros eventos.</p></div>`;
     }
     const otros = conf.filter((c) => c.tipo !== "actividad");
     const talleres = new Map<string, { c: (typeof conf)[number]; fechas: string[] }>();
@@ -489,7 +489,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
           </span></div>`;
       })
       .join("");
-    return `<div class="caja"><h3>Con qué se pisa ${disp.frenan ? `<span class="pill bad">Hay algo confirmado</span>` : otros.length ? `<span class="pill warn">Otro pedido sin decidir</span>` : `<span class="pill warn">Actividades fijas</span>`}</h3>
+    return `<div class="caja"><h3>Con qué se pisa ${disp.frenan ? `<span class="pill bad">Hay algo confirmado</span>` : otros.length ? `<span class="pill warn">Otro evento sin decidir</span>` : `<span class="pill warn">Actividades fijas</span>`}</h3>
       ${otros.length ? `<div class="filas pegadas">${filasOtros}</div>` : ""}
       ${talleres.size ? `<div class="sub-titulo"${otros.length ? "" : ` style="margin-top:0"`}>Actividades que se suspenderían</div><div class="filas pegadas">${filasTalleres}</div>` : ""}
       ${p.conflicto_motivo ? `<p class="nota"><b>Por qué va igual:</b> ${esc(p.conflicto_motivo)}</p>` : ""}
@@ -527,7 +527,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
             : ""
         }
       </div>
-      <p class="nota">La institución sigue el pedido <a href="${esc(ayuda.seguimiento)}" target="_blank" rel="noopener">en su enlace</a>.</p>
+      <p class="nota">La institución sigue el evento <a href="${esc(ayuda.seguimiento)}" target="_blank" rel="noopener">en su enlace</a>.</p>
     </div>${cajaRecordar()}`;
   }
 
@@ -582,7 +582,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     const llamar = enlaceLlamar(p.solicitante_telefono);
     const cap = espacioActual()?.capacidad;
     const pasa = !!cap && (p.asistentes ?? 0) > cap;
-    return `<div class="caja"><h3>Datos del pedido</h3><dl class="dl">
+    return `<div class="caja"><h3>Datos del evento</h3><dl class="dl">
       ${dato("Actividad", nombreDe(TIPOS_EVENTO, p.tipo_evento))}
       ${dato("Personas", `${p.asistentes ?? ""}${pasa ? ` <span class="urg-vencido">supera las ${cap} del espacio</span>` : ""}`, true)}
       ${dato("Entrada", p.cobra_entrada ? `Paga${p.valor_entrada ? ", " + montoARS(p.valor_entrada) : ""}` : "Gratuita")}
@@ -639,7 +639,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     const instituciones = await pb.collection("esp_instituciones").getFullList<Institucion>({ sort: "nombre", fields: "id,nombre", requestKey: null });
     const disponibles = espacios.filter((e) => e.activo || e.id === p.espacio);
     abrirModal({
-      titulo: `Editar el pedido ${codigoCorto(p.numero)}`,
+      titulo: `Editar el evento ${codigoCorto(p.numero)}`,
       cuerpo: `<div class="form-grid">
         ${campo("Nombre del evento", `<input name="titulo" required minlength="2" maxlength="150" value="${esc(p.titulo)}"/>`, "", true)}
         ${campo("Tipo de actividad", `<select name="tipo_evento">${opciones(TIPOS_EVENTO, p.tipo_evento ?? "")}</select>`)}
@@ -695,17 +695,17 @@ import AppLayout from "../../../layouts/AppLayout.astro";
         // El motivo viaja solo si se pidió: mover algo aprobado es otra decisión.
         if (!v.conflicto_motivo) delete v.conflicto_motivo;
         disp = null;
-        await guardar({ ...v, asistentes: v.asistentes === "" ? 0 : Number(v.asistentes), valor_entrada: v.valor_entrada === "" ? 0 : Number(v.valor_entrada) }, "Pedido actualizado");
+        await guardar({ ...v, asistentes: v.asistentes === "" ? 0 : Number(v.asistentes), valor_entrada: v.valor_entrada === "" ? 0 : Number(v.valor_entrada) }, "Evento actualizado");
       },
       alBorrar: esDireccion()
         ? async () => {
             await pb.collection("esp_pedidos").delete(p.id);
-            aviso("Pedido eliminado");
+            aviso("Evento eliminado");
             location.href = "/pedidos/";
           }
         : undefined,
-      textoBorrar: "Eliminar el pedido",
-      confirmarBorrar: `¿Eliminar el pedido ${codigoCorto(p.numero)}? Se borran también sus tareas y la nota adjunta, y no se puede recuperar.`,
+      textoBorrar: "Eliminar el evento",
+      confirmarBorrar: `¿Eliminar el evento ${codigoCorto(p.numero)}? Se borran también sus tareas y la nota adjunta, y no se puede recuperar.`,
     });
   }
 
@@ -738,7 +738,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     ]);
     const cod = codigoCorto(p.numero);
     const titulo = document.querySelector(".topbar h1");
-    if (titulo) titulo.textContent = `Pedido ${cod}`;
+    if (titulo) titulo.textContent = `Evento ${cod}`;
     document.title = `${cod} ${p.titulo} · Espacios`;
     zona.innerHTML = `
       <div class="ficha-cab">
@@ -850,10 +850,10 @@ import AppLayout from "../../../layouts/AppLayout.astro";
         listaUsuarios(),
       ]);
       await dibujar();
-      if (new URLSearchParams(location.search).get("nuevo")) aviso(`Pedido ${codigoCorto(p.numero)} cargado`);
+      if (new URLSearchParams(location.search).get("nuevo")) aviso(`Evento ${codigoCorto(p.numero)} cargado`);
     } catch (e) {
       const st = (e as { status?: number })?.status;
-      zona.innerHTML = `<div class="card pad">${st === 404 ? "Ese pedido no existe o no lo podés ver." : "No se pudo abrir el pedido: " + esc(mensajeDeError(e))} <a href="/">Volver al inicio</a></div>`;
+      zona.innerHTML = `<div class="card pad">${st === 404 ? "Ese evento no existe o no lo podés ver." : "No se pudo abrir el evento: " + esc(mensajeDeError(e))} <a href="/">Volver al inicio</a></div>`;
     }
   }
 

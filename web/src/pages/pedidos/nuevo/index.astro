@@ -7,13 +7,13 @@
 import AppLayout from "../../../layouts/AppLayout.astro";
 ---
 
-<AppLayout titulo="Cargar un pedido" subtitulo="Para pedidos que llegan por teléfono, nota o en persona">
+<AppLayout titulo="Cargar un evento" subtitulo="Para lo que piden por teléfono, por nota o en persona">
   <div id="cargando" class="vacio">Cargando…</div>
   <form id="formPedido" class="hidden" novalidate style="max-width:860px">
     <div id="campos"></div>
     <div class="login-error hidden" id="errorPedido" role="alert"></div>
     <div class="toolbar">
-      <button class="btn btn-primary" type="submit" id="botonGuardar">Guardar el pedido</button>
+      <button class="btn btn-primary" type="submit" id="botonGuardar">Guardar el evento</button>
       <a class="btn btn-ghost" href="/pedidos/">Cancelar</a>
     </div>
   </form>
@@ -32,7 +32,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
 
   async function iniciar() {
     if (!puedeCargar()) {
-      document.getElementById("cargando")!.textContent = "Tu usuario no puede cargar pedidos.";
+      document.getElementById("cargando")!.textContent = "Tu usuario no puede cargar eventos.";
       return;
     }
     const [cfg, sedes, espacios, instituciones] = await Promise.all([
@@ -107,7 +107,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
           await pb.send(`/api/espacios/pedidos/${r.id}/nota`, { method: "POST", body: fd, requestKey: null });
         } catch (er) {
           // El pedido ya quedó guardado: la nota se puede sumar desde la ficha.
-          aviso("El pedido se guardó, pero la nota no se pudo subir. Sumala desde la ficha.", "error");
+          aviso("El evento se guardó, pero la nota no se pudo subir. Sumala desde la ficha.", "error");
           await new Promise((ok) => setTimeout(ok, 2500));
         }
       }
@@ -117,7 +117,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       caja.classList.remove("hidden");
       caja.scrollIntoView({ block: "center" });
       boton.disabled = false;
-      boton.textContent = "Guardar el pedido";
+      boton.textContent = "Guardar el evento";
     }
   });
 

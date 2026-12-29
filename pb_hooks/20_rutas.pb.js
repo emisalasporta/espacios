@@ -208,12 +208,12 @@ routerAdd("GET", "/api/espacios/pedidos/{id}/ayuda", (e) => {
   const C = require(`${__hooks}/lib_correos.js`);
   const M = require(`${__hooks}/lib_mensajes.js`);
   const rol = P.rolDe(e.auth);
-  if (!P.rolTiene(rol, P.ROLES_LECTURA.concat(["mesa"]))) throw new ForbiddenError("Tu usuario no puede ver este pedido.");
+  if (!P.rolTiene(rol, P.ROLES_LECTURA.concat(["mesa"]))) throw new ForbiddenError("Tu usuario no puede ver este evento.");
   let r = null;
   try {
     r = e.app.findRecordById("esp_pedidos", e.request.pathValue("id"));
   } catch (_) {
-    throw new NotFoundError("Ese pedido no existe.");
+    throw new NotFoundError("Ese evento no existe.");
   }
   const cfg = P.config(e.app);
   const datos = C.datosDePedido(r);
@@ -257,7 +257,7 @@ routerAdd("POST", "/api/espacios/pedidos/{id}/nota", (e) => {
   try {
     r = e.app.findRecordById("esp_pedidos", e.request.pathValue("id"));
   } catch (_) {
-    throw new NotFoundError("Ese pedido no existe.");
+    throw new NotFoundError("Ese evento no existe.");
   }
   let archivos = [];
   try {
@@ -266,7 +266,7 @@ routerAdd("POST", "/api/espacios/pedidos/{id}/nota", (e) => {
     archivos = [];
   }
   if (!archivos.length) throw new BadRequestError("Elegí una foto o un PDF.");
-  if (r.getStringSlice("nota").length + archivos.length > 5) throw new BadRequestError("Se pueden adjuntar hasta 5 archivos por pedido.");
+  if (r.getStringSlice("nota").length + archivos.length > 5) throw new BadRequestError("Se pueden adjuntar hasta 5 archivos por evento.");
   r.set("nota+", archivos);
   try {
     e.app.save(r);
@@ -276,7 +276,7 @@ routerAdd("POST", "/api/espacios/pedidos/{id}/nota", (e) => {
   try {
     H.guardar(e.app, {
       quien: e.auth.id, quien_nombre: P.nombreDe(e.auth), accion: "editar", seccion: "Pedidos", registro: r.id, pedido: r.id,
-      resumen: `Adjuntó la nota al pedido ${P.codigoCorto(r.getInt("numero"))}`,
+      resumen: `Adjuntó la nota al evento ${P.codigoCorto(r.getInt("numero"))}`,
     });
   } catch (err) {
     console.log("[historial] no se pudo anotar un adjunto — " + err);
@@ -293,7 +293,7 @@ routerAdd("POST", "/api/espacios/pedidos/{id}/devolucion", (e) => {
   try {
     r = e.app.findRecordById("esp_pedidos", e.request.pathValue("id"));
   } catch (_) {
-    throw new NotFoundError("Ese pedido no existe.");
+    throw new NotFoundError("Ese evento no existe.");
   }
   let puede = P.rolTiene(rol, P.ROLES_GESTION);
   if (rol === "responsable") {
@@ -322,7 +322,7 @@ routerAdd("POST", "/api/espacios/pedidos/{id}/devolucion", (e) => {
   try {
     H.guardar(e.app, {
       quien: e.auth.id, quien_nombre: P.nombreDe(e.auth), accion: "editar", seccion: "Pedidos", registro: r.id, pedido: r.id,
-      resumen: `Anotó cómo quedó el espacio en el pedido ${P.codigoCorto(r.getInt("numero"))}: ${como === "bien" ? "bien" : "con daños"}`,
+      resumen: `Anotó cómo quedó el espacio en el evento ${P.codigoCorto(r.getInt("numero"))}: ${como === "bien" ? "bien" : "con daños"}`,
     });
   } catch (err) {
     console.log("[historial] no se pudo anotar la devolución — " + err);

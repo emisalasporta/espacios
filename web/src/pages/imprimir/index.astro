@@ -68,7 +68,7 @@ import ImprimirLayout from "../../layouts/ImprimirLayout.astro";
   async function constancia(cfg: Config) {
     const { p, espacio, sede } = await pedidoYLugar();
     document.title = `Constancia ${codigoCorto(p.numero)}`;
-    if (p.estado !== "completado") throw new Error("La constancia se da cuando el pedido está completado.");
+    if (p.estado !== "completado") throw new Error("La constancia se da cuando el evento está completado.");
     hoja.innerHTML = `${membrete(cfg, `Pedido ${codigoCorto(p.numero)}`)}
       <div class="cuerpo" contenteditable="true" spellcheck="false"><h1>CONSTANCIA DE CUMPLIMIENTO</h1>
         <p>La ${esc(cfg.organismo)} deja constancia de que <b>${esc(p.institucion_nombre)}</b> cumplió con todas las obligaciones del comodato por el uso de ${esc(espacio)}${sede ? `, en ${esc(sede)}` : ""}, para «${esc(p.titulo)}», ${esc(cuando(p))}.</p>
@@ -101,7 +101,7 @@ import ImprimirLayout from "../../layouts/ImprimirLayout.astro";
       else throw new Error("No sé qué imprimir.");
       boton.disabled = false;
     } catch (e) {
-      hoja.innerHTML = `<div class="vacio">${(e as { status?: number })?.status === 404 ? "Ese pedido no existe o no lo podés ver." : esc(mensajeDeError(e))}</div>`;
+      hoja.innerHTML = `<div class="vacio">${(e as { status?: number })?.status === 404 ? "Ese evento no existe o no lo podés ver." : esc(mensajeDeError(e))}</div>`;
     }
   }
   boton.addEventListener("click", () => window.print());

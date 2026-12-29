@@ -2,12 +2,12 @@
 import AppLayout from "../../layouts/AppLayout.astro";
 ---
 
-<AppLayout titulo="Pedidos" subtitulo="Lo que piden las instituciones">
+<AppLayout titulo="Eventos" subtitulo="Lo que piden las instituciones">
   <div class="toolbar">
     <label class="field" style="flex:1;min-width:200px"><input type="search" id="buscar" placeholder="Buscar por código, evento, institución o contacto" /></label>
     <label class="field"><select id="espacio"><option value="">Todos los espacios</option></select></label>
     <label class="field"><select id="periodo"><option value="futuro">Desde hoy en adelante</option><option value="todo">También los pasados</option></select></label>
-    <a class="btn btn-primary" href="/pedidos/nuevo/" data-solo="carga">Cargar un pedido</a>
+    <a class="btn btn-primary" href="/pedidos/nuevo/" data-solo="carga">Cargar un evento</a>
   </div>
   <div class="filtros" id="filtros"></div>
   <div class="card"><div class="filas" id="lista"><div class="vacio">Cargando…</div></div></div>
@@ -111,7 +111,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
             <span class="lado">${pillEstado(p.estado)}${marcas}</span></a>`;
         })
         .join("");
-      if (desdeCero) lista.innerHTML = html || `<div class="vacio">${buscar.value.trim() ? "No encontramos nada con eso." : "No hay pedidos con estos filtros."}</div>`;
+      if (desdeCero) lista.innerHTML = html || `<div class="vacio">${buscar.value.trim() ? "No encontramos nada con eso." : "No hay eventos con estos filtros."}</div>`;
       else lista.insertAdjacentHTML("beforeend", html);
       botonMas.classList.toggle("hidden", res.page >= res.totalPages);
     } catch (e) {

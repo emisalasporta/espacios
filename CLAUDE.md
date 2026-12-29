@@ -13,3 +13,4 @@
 - Fechas como texto `AAAA-MM-DD` y horas `HH:MM`, en hora de Catamarca.
 - Antes de dar algo por terminado: `npm test` (servidor + pantallas) y `npm run check --prefix web`, todo en verde.
 - Pensada para unirse a una estructura mayor: leer `INTEGRACION.md` antes de cambiar nombres de tablas o campos.
+- En las pantallas del equipo, un pedido se llama «evento» (menú, botones, historial). Hacia afuera (formulario, seguimiento, mensajes e impresos) sigue siendo «pedido». En el código y en la base no cambia: `esp_pedidos`, `/pedidos/`.

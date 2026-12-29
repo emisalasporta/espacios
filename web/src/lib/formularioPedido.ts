@@ -108,7 +108,9 @@ export function cajaDisponibilidad(d: Disponibilidad, modo: Modo): string {
   const tono = d.estado === "libre" ? "good" : d.estado === "condicionada" ? "warn" : "bad";
   const titulo =
     d.estado === "libre" ? "Figura libre" : d.estado === "condicionada" ? "Ese horario ya tiene algo" : "Fecha reservada por la Secretaría";
-  let html = `<div class="disp ${tono}"><b>${titulo}</b><p>${esc(d.mensaje)}</p>`;
+  const mensaje =
+    modo === "equipo" && d.estado === "condicionada" ? "En ese horario ya hay actividades u otros eventos. Se puede cargar igual." : d.mensaje;
+  let html = `<div class="disp ${tono}"><b>${titulo}</b><p>${esc(mensaje)}</p>`;
   if (!d.anticipacion_ok && d.dias_faltan >= 0) {
     html += `<p class="disp-nota">Faltan ${d.dias_faltan} días y se pide con ${d.dias_anticipacion} de anticipación. ${
       modo === "publico" ? "Podés mandarlo igual, pero puede que no lleguemos a evaluarlo." : "Se puede cargar igual."
@@ -118,7 +120,7 @@ export function cajaDisponibilidad(d: Disponibilidad, modo: Modo): string {
     html += `<ul class="disp-lista">${d.conflictos
       .slice(0, 12)
       .map((c) => {
-        const que = c.tipo === "actividad" ? "Actividad" : c.tipo === "bloqueo" ? "Bloqueo" : `Pedido ${codigoCorto(c.extra?.numero)}`;
+        const que = c.tipo === "actividad" ? "Actividad" : c.tipo === "bloqueo" ? "Bloqueo" : `Evento ${codigoCorto(c.extra?.numero)}`;
         const quien = c.extra?.responsable_nombre || c.extra?.institucion || "";
         return `<li><b>${esc(que)}:</b> ${esc(c.titulo)} · ${esc(c.fecha.slice(8, 10))}/${esc(c.fecha.slice(5, 7))} ${esc(c.desde)}–${esc(
           c.hasta,

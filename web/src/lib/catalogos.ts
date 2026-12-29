@@ -123,6 +123,9 @@ export const SECCIONES: string[] = [
   "Instituciones", "Tareas", "Necesidades", "Usuarios", "Configuración",
 ];
 
+/** En pantalla los pedidos se llaman «Eventos»; en el historial guardado siguen como «Pedidos». */
+export const nombreSeccion = (s: string): string => (s === "Pedidos" ? "Eventos" : s);
+
 /** Nombre de una opción, o la clave tal cual si no está en el catálogo. */
 export function nombreDe(catalogo: Record<string, string>, clave?: string | null): string {
   if (!clave) return "";

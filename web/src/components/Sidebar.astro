@@ -41,15 +41,15 @@ const ICONOS = {
   <nav class="nav">
     <a href="/" class={activo("/") ? "active" : ""}><Fragment set:html={ICONOS.inicio} /> Inicio</a>
     <a href="/pedidos/" class={activo("/pedidos") ? "active" : ""} data-solo="pedidos">
-      <Fragment set:html={ICONOS.pedidos} /> Pedidos <span class="count" id="contadorPendientes"></span>
+      <Fragment set:html={ICONOS.pedidos} /> Eventos <span class="count" id="contadorPendientes"></span>
     </a>
+    <a href="/actividades/" class={activo("/actividades") ? "active" : ""}><Fragment set:html={ICONOS.actividades} /> Actividades fijas</a>
     <a href="/calendario/" class={activo("/calendario") ? "active" : ""}><Fragment set:html={ICONOS.calendario} /> Calendario</a>
     <a href="/semana/" class={activo("/semana") ? "active" : ""}><Fragment set:html={ICONOS.semana} /> Semana</a>
     <a href="/tareas/" class={activo("/tareas") ? "active" : ""} data-solo="todo"><Fragment set:html={ICONOS.tareas} /> Tareas</a>
 
     <span class="lbl">Lugares</span>
     <a href="/espacios/" class={activo("/espacios") ? "active" : ""}><Fragment set:html={ICONOS.espacios} /> Espacios</a>
-    <a href="/actividades/" class={activo("/actividades") ? "active" : ""}><Fragment set:html={ICONOS.actividades} /> Actividades fijas</a>
     <a href="/bloqueos/" class={activo("/bloqueos") ? "active" : ""} data-solo="todo"><Fragment set:html={ICONOS.bloqueos} /> Bloqueos</a>
     <a href="/necesidades/" class={activo("/necesidades") ? "active" : ""} data-solo="todo responsable"><Fragment set:html={ICONOS.necesidades} /> Necesidades</a>
     <a href="/instituciones/" class={activo("/instituciones") ? "active" : ""} data-solo="todo"><Fragment set:html={ICONOS.instituciones} /> Instituciones</a>
