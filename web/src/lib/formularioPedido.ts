@@ -175,7 +175,7 @@ export function htmlFormulario(datos: DatosFormulario, modo: Modo): string {
       ${campo("Responsable", `<input name="solicitante_nombre" required minlength="2" maxlength="120" autocomplete="name" />`)}
       ${campo("Cargo", `<input name="solicitante_cargo" maxlength="120" />`, "Opcional.")}
       ${campo("Teléfono", `<input type="tel" name="solicitante_telefono" required maxlength="40" autocomplete="tel" placeholder="Con código de área" />`)}
-      ${campo("Correo", `<input type="email" name="solicitante_email" ${equipo ? "" : "required"} maxlength="150" autocomplete="email" />`, equipo ? "Pedíselo: ahí le llegan los avisos." : "Ahí te contamos cómo va el pedido.")}
+      ${campo("Correo", `<input type="email" name="solicitante_email" maxlength="150" autocomplete="email" />`, equipo ? "Opcional. Si lo tiene, ahí le llegan los avisos." : "Opcional. Si lo dejás, ahí te llegan los avisos.")}
       ${equipo ? campo("Cuándo llegó la nota", `<input type="date" name="recibido_el" value="${esc(datos.hoy)}" max="${esc(datos.hoy)}" />`, "De ahí corren los plazos.") : ""}
       ${equipo ? campo("Cómo llegó", `<input name="pedido_por" maxlength="120" placeholder="Ej.: nota en mesa de entrada, lo pidió el secretario" />`, "Opcional. Queda anotado.") : ""}
       ${equipo ? campo("Nota en papel", `<input type="file" name="nota" accept="application/pdf,image/jpeg,image/png,image/webp" multiple />`, "Una foto o el escaneo, hasta 5 archivos.") : ""}

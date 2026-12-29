@@ -267,7 +267,7 @@ test("lo que falta o está mal se explica en castellano", async () => {
   });
   assert.equal(r.status, 400);
   const m = r.datos.message;
-  for (const parte of ["institución", "teléfono", "correo", "condiciones", "nombre del evento", "personas", "ya pasó"]) assert.ok(m.includes(parte), `falta «${parte}» en: ${m}`);
+  for (const parte of ["institución", "teléfono", "condiciones", "nombre del evento", "personas", "ya pasó"]) assert.ok(m.includes(parte), `falta «${parte}» en: ${m}`);
 });
 
 test("el público no puede pedir un espacio interno ni una fecha bloqueada", async () => {

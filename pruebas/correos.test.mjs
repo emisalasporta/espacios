@@ -148,3 +148,23 @@ test("si el servicio de correo se cae, queda anotado y se reintenta", async () =
   assert.equal(c.intentos, 1);
   assert.ok(c.error);
 });
+
+test("sin correo se puede pedir igual: no queda nada esperando y el enlace funciona", async () => {
+  const r = await S.api("POST", "/api/espacios/pedidos", {
+    cuerpo: {
+      institucion_nombre: "Barrio Sur", institucion_tipo: "organizacion_social", solicitante_nombre: "Luz Díaz", solicitante_telefono: "3834555666", solicitante_email: "",
+      acepta_condiciones: true, titulo: "Festival", tipo_evento: "cultural", asistentes: 40, espacio: esp, fecha_desde: dentroDe(60), hora_inicio: "09:00", hora_fin: "12:00",
+    },
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.datos));
+  assert.equal(r.datos.correo, false);
+  const p = (await S.api("GET", "/api/collections/esp_pedidos/records?sort=-numero", { token: T })).datos.items[0];
+  for (const estado of ["evaluacion", "aprobado"]) assert.equal((await S.api("PATCH", `/api/collections/esp_pedidos/records/${p.id}`, { token: T, cuerpo: { estado } })).status, 200);
+  const cola = (await S.api("GET", `/api/espacios/pedidos/${p.id}/ayuda`, { token: T })).datos;
+  assert.deepEqual(cola.correos, []);
+  assert.match(cola.mensaje.texto, /está aprobado/, "queda escrito para mandarlo por WhatsApp");
+  assert.equal((await S.api("GET", `/api/espacios/seguimiento/${r.datos.codigo}`)).datos.estado, "aprobado");
+  // Un correo mal escrito sí se avisa.
+  const mal = await S.api("POST", "/api/espacios/pedidos", { cuerpo: { solicitante_email: "luz@" } });
+  assert.match(mal.datos.message, /correo no parece válido/);
+});

@@ -173,7 +173,7 @@ test("Formulario público: se puede pedir algo que se repite cada semana", async
   let ini = dentroDe(75);
   while (A.diaSemana(ini) !== "mie") ini = A.sumarDias(ini, 1);
   p.completar(f, {
-    institucion_nombre: "Liga del Valle", institucion_tipo: "liga_federacion", solicitante_nombre: "Raúl Vera", solicitante_telefono: "3834222333", solicitante_email: "raul@liga.test",
+    institucion_nombre: "Liga del Valle", institucion_tipo: "liga_federacion", solicitante_nombre: "Raúl Vera", solicitante_telefono: "3834222333",
     titulo: "Partidos nocturnos", tipo_evento: "deportivo", espacios: [ids.sum], fecha_desde: ini, hora_inicio: "20:00", asistentes: "40", forma: "corridos", acepta_condiciones: true,
   });
   assert.equal(f.elements.namedItem("hora_fin").value, "22:00", "sugiere dos horas");
@@ -186,6 +186,9 @@ test("Formulario público: se puede pedir algo que se repite cada semana", async
   p.completar(f, { repite_hasta: A.sumarDias(ini, 100) });
   p.enviar(f);
   await p.esperar(() => !p.$("#zonaListo").classList.contains("hidden"), 6000, "pedido enviado");
+  // No dejó correo: se le dice que se le avisa por teléfono.
+  assert.match(p.texto("#zonaListo"), /por teléfono o por WhatsApp/);
+  assert.doesNotMatch(p.texto("#zonaListo"), /correo/);
   const cod = new URL(p.$("#enlace").textContent).searchParams.get("c");
   sinErrores(p);
   p.cerrar();

@@ -97,12 +97,13 @@ import PublicLayout from "../../layouts/PublicLayout.astro";
         poca_anticipacion: boolean;
         dias_anticipacion: number;
       }>("/api/espacios/pedidos", { method: "POST", body: cuerpoDelFormulario(form) });
+      const dejoCorreo = !!(form.elements.namedItem("solicitante_email") as HTMLInputElement).value.trim();
       const link = enlaceSeguimiento(location.origin, r.codigo);
       $("zonaFormulario").classList.add("hidden");
       $("zonaListo").innerHTML = `
         <div class="card pad">
           <h2 style="margin:0 0 6px">Recibimos tu pedido ${esc(r.codigo_corto)}</h2>
-          <p class="nota">Te respondemos antes del <b>${esc(fecha(r.responder_antes))}</b>. ${r.correo ? "Te mandamos un correo con estos datos y te avisamos cada novedad." : "Nos comunicamos con vos al teléfono o al correo que dejaste."}</p>
+          <p class="nota">Te respondemos antes del <b>${esc(fecha(r.responder_antes))}</b>. ${r.correo ? "Te mandamos un correo con estos datos y te avisamos cada novedad." : dejoCorreo ? "Nos comunicamos con vos al teléfono o al correo que dejaste." : "Te avisamos por teléfono o por WhatsApp al número que dejaste."}</p>
           ${
             r.poca_anticipacion
               ? `<div class="disp warn"><p>Lo pediste con menos de ${r.dias_anticipacion} días de anticipación: puede que no lleguemos a evaluarlo a tiempo.</p></div>`

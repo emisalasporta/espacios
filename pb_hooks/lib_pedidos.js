@@ -439,7 +439,6 @@ function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
   if (digitos.length < 7) errores.push("Falta un teléfono de contacto (con código de área).");
   if (d.solicitante_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.solicitante_email))
     errores.push("El correo no parece válido.");
-  if (!d.solicitante_email && !esEquipo) errores.push("Falta el correo: ahí te vamos a ir contando cómo va el pedido.");
   if (!d.acepta_condiciones && !esEquipo) errores.push("Falta aceptar las condiciones de uso.");
   if (d.titulo.length < 2) errores.push("Falta el nombre del evento.");
   if (!L.vale(cfg.listas.tipo_evento, d.tipo_evento)) errores.push("Elegí el tipo de actividad.");

@@ -532,7 +532,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
             : ""
         }
       </div>
-      <p class="nota">La institución sigue el evento <a href="${esc(ayuda.seguimiento)}" target="_blank" rel="noopener">en su enlace</a>.</p>
+      <p class="nota">${p.solicitante_email ? "" : "No dejó correo: avisale por WhatsApp o por teléfono. "}La institución sigue el evento <a href="${esc(ayuda.seguimiento)}" target="_blank" rel="noopener">en su enlace</a>.</p>
     </div>${cajaRecordar()}`;
   }
 
@@ -602,7 +602,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       ${dato("Descripción", p.descripcion)}
       ${dato("Responsable", [p.solicitante_nombre, p.solicitante_cargo].filter(Boolean).join(", "))}
       ${dato("Teléfono", llamar ? `<a href="${esc(llamar)}">${esc(p.solicitante_telefono)}</a>` : esc(p.solicitante_telefono), true)}
-      ${dato("Correo", p.solicitante_email || "Sin correo: no le llegan los avisos automáticos")}
+      ${dato("Correo", p.solicitante_email || "No dejó: se le avisa por WhatsApp o por teléfono")}
       ${dato("Llegó por", origen)}
       ${dato("Recibido", `${m.dia} ${m.hora}${p.dias_al_entrar !== undefined ? ` · con ${p.dias_al_entrar} días de anticipación` : ""}`)}
       ${dato("Llegó la nota", p.recibido_el && p.recibido_el !== diaEnCatamarca(p.created) ? fecha(p.recibido_el) : "")}
