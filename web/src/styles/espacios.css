@@ -1671,3 +1671,10 @@ details[open] > summary {
   display: block;
   font-size: var(--txt-sm);
 }
+
+/* Los nombres largos de las opciones no estiran la barra. */
+@media (min-width: 761px) {
+  .toolbar select.medido {
+    width: 200px;
+  }
+}

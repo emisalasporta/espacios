@@ -5,10 +5,10 @@ import AppLayout from "../../layouts/AppLayout.astro";
 <AppLayout titulo="Eventos" subtitulo="Lo que piden las instituciones: eventos y actividades">
   <div class="toolbar">
     <label class="field" style="flex:1;min-width:200px"><input type="search" id="buscar" placeholder="Buscar por código, evento, institución o contacto" /></label>
-    <label class="field"><select id="espacio"><option value="">Todos los espacios</option></select></label>
+    <label class="field"><select id="espacio" class="medido" aria-label="Espacio"><option value="">Todos los espacios</option></select></label>
     <label class="field"><select id="clase" aria-label="Qué es"><option value="">Eventos y actividades</option><option value="evento">Solo eventos</option><option value="actividad">Solo actividades</option></select></label>
     <label class="field"><select id="periodo"><option value="futuro">Desde hoy en adelante</option><option value="todo">También los pasados</option></select></label>
-    <a class="btn btn-primary" href="/pedidos/nuevo/" data-solo="carga">Cargar evento o actividad</a>
+    <a class="btn btn-primary empuja" href="/pedidos/nuevo/" data-solo="carga">Cargar evento o actividad</a>
   </div>
   <div class="filtros" id="filtros"></div>
   <div class="card"><div class="filas" id="lista"><div class="vacio">Cargando…</div></div></div>
