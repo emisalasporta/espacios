@@ -12,7 +12,7 @@ export const PALABRAS: Record<string, string> = {
   institucion: "quién pide",
   responsable: "quién firma",
   telefono: "su teléfono",
-  espacio: "el espacio",
+  espacio: "el espacio (o los espacios, con lo que hacen en cada uno)",
   sede: "la sede",
   evento: "el nombre del evento",
   tipo: "el tipo de actividad (deportiva, cultural…)",
@@ -40,7 +40,7 @@ export function completarComodato(cfg: Config, p: Pedido, espacio: string, sede:
     sede,
     evento: p.titulo,
     tipo: nombreDe(TIPOS_EVENTO, p.tipo_evento).toLowerCase(),
-    cuando: conAnio(cuando(p), [p.fecha_desde, p.fecha_hasta]),
+    cuando: conAnio(cuando(p), [p.fecha_desde, p.fecha_hasta, ...(p.fechas ?? []).map((x) => x.fecha), ...(p.sin_fechas ?? [])]),
     armado:
       p.armado && p.armado_fecha ? `Puede entrar a armar el ${conAnio(diaCorto(p.armado_fecha), [p.armado_fecha])}, de ${p.armado_hora_inicio || "08:00"} a ${p.armado_hora_fin || "20:00"}.` : "",
     personas: p.asistentes ? `${p.asistentes} personas` : "____________________",

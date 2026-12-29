@@ -14,3 +14,5 @@
 - Antes de dar algo por terminado: `npm test` (servidor + pantallas) y `npm run check --prefix web`, todo en verde.
 - Pensada para unirse a una estructura mayor: leer `INTEGRACION.md` antes de cambiar nombres de tablas o campos.
 - En las pantallas del equipo, un pedido se llama «evento» (menú, botones, historial). Hacia afuera (formulario, seguimiento, mensajes e impresos) sigue siendo «pedido». En el código y en la base no cambia: `esp_pedidos`, `/pedidos/`.
+- Qué días y horarios ocupa un evento, en cada espacio, sale siempre de `ocupacionesDePedido` (`pb_hooks/lib_agenda.js`). Nunca recorrer `fecha_desde`–`fecha_hasta` a mano: hay días sueltos, sacados y horarios propios de un espacio. En pantalla: `diasDe` y `horarioEn`.
+- Dónde y cuándo es una sola pieza (`web/src/lib/dondeCuando.ts`) para el formulario público, el del equipo y la edición.

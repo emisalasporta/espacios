@@ -98,6 +98,11 @@ export type Institucion = {
   id_externo?: string;
 };
 
+/** Un día suelto de un evento, con su horario. */
+export type FechaSuelta = { fecha: string; hora_inicio: string; hora_fin: string };
+/** Qué se hace en uno de los espacios del evento y su horario, si es otro. */
+export type UsoEspacio = { espacio: string; que?: string; hora_inicio?: string; hora_fin?: string };
+
 export type EstadoPedido = "pendiente" | "evaluacion" | "aprobado" | "en_proceso" | "finalizado" | "completado" | "inviable";
 
 /** Algo de lo que se pide a cambio, copiado de las necesidades al elegirlo. */
@@ -124,9 +129,17 @@ export type Pedido = {
   titulo: string;
   tipo_evento?: string;
   descripcion?: string;
+  /** El primero de `espacios`. */
   espacio: string;
+  /** Todos los que usa, de una misma sede. */
+  espacios?: string[];
+  usos?: UsoEspacio[];
   fecha_desde: string;
   fecha_hasta: string;
+  /** Días sueltos. Si hay, mandan sobre el resto de las fechas. */
+  fechas?: FechaSuelta[];
+  /** Días que no van, en algo corrido o semanal. */
+  sin_fechas?: string[];
   /** Si se repite cada semana: qué días. Vacío: todos los corridos. */
   dias_semana?: string[];
   /** Cuándo llegó la nota (de ahí corren los plazos). */
@@ -307,6 +320,8 @@ export type ItemAgenda = {
   titulo: string;
   detalle?: string;
   estado?: string;
+  /** Qué se hace en ese espacio, si el evento usa varios. */
+  que?: string;
 };
 
 export type Conflicto = {
@@ -314,6 +329,7 @@ export type Conflicto = {
   id: string;
   titulo: string;
   estado?: string;
+  espacio?: string;
   fecha: string;
   desde: string;
   hasta: string;
@@ -326,6 +342,8 @@ export type Disponibilidad = {
   dias_faltan: number;
   anticipacion_ok: boolean;
   dias_anticipacion: number;
+  /** Con más de un espacio o de un día: cuáles se pisan y qué días. */
+  cuales?: { espacio: string; nombre: string; estado: "condicionada" | "bloqueada"; fechas: string[] }[];
   conflictos?: Conflicto[];
   frenan?: number;
 };

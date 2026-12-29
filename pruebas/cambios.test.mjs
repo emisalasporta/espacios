@@ -50,7 +50,7 @@ test("un pedido que se repite ocupa solo sus días", async () => {
   const fin = A.sumarDias(ini, 7 * 12 + 2);
   let r = await pedir({ fecha_desde: ini, fecha_hasta: fin });
   assert.equal(r.status, 400, "88 días corridos no");
-  assert.match(r.datos.message, /Se repite cada semana/);
+  assert.match(r.datos.message, /Todas las semanas/);
   r = await pedir({ fecha_desde: A.sumarDias(ini, 1), fecha_hasta: fin, dias_semana: ["mar", "jue"] });
   assert.match(r.datos.message, /primer día/);
   r = await pedir({ fecha_desde: ini, fecha_hasta: fin, dias_semana: ["jue", "mar", "mar"] }, t);

@@ -9,9 +9,11 @@
  */
 import { pb, type Disponibilidad, type Institucion, type OpcionNecesidad } from "./pocketbase";
 import {
-  casillas, catalogoNecesidades, codigoCorto, nombreDe, ofrecidas, opciones, opcionesHora, CARACTERISTICAS, DIAS, TIPOS_ESPACIO,
+  casillas, catalogoNecesidades, codigoCorto, nombreDe, ofrecidas, opciones, CARACTERISTICAS, TIPOS_ESPACIO,
 } from "./catalogos";
-import { esc, fecha, mensajeDeError } from "./ui";
+import { activarDondeCuando, consultaDisponibilidad, htmlCuando, htmlDonde, leerDondeCuando } from "./dondeCuando";
+import { diaCorto, enLista } from "./mensajes";
+import { esc, mensajeDeError } from "./ui";
 
 export type SedePublica = { id: string; nombre: string; direccion?: string };
 export type EspacioPublico = {
@@ -39,9 +41,7 @@ export type Modo = "publico" | "equipo";
 export function cuerpoDelFormulario(form: HTMLFormElement): Record<string, unknown> {
   const fd = new FormData(form);
   const t = (k: string) => String(fd.get(k) ?? "").trim();
-  const variosDias = fd.get("varios_dias") === "si";
-  const repite = fd.get("se_repite") === "si";
-  const armado = fd.get("armado") === "si";
+  const lugar = leerDondeCuando(form);
   const cuerpo: Record<string, unknown> = {
     institucion_nombre: t("institucion_nombre"),
     institucion_tipo: t("institucion_tipo"),
@@ -52,17 +52,8 @@ export function cuerpoDelFormulario(form: HTMLFormElement): Record<string, unkno
     titulo: t("titulo"),
     tipo_evento: t("tipo_evento"),
     descripcion: t("descripcion"),
-    espacio: t("espacio"),
-    fecha_desde: t("fecha_desde"),
-    fecha_hasta: repite ? t("repite_hasta") : variosDias ? t("fecha_hasta") : t("fecha_desde"),
-    se_repite: repite,
-    dias_semana: repite ? fd.getAll("dias_semana").map(String) : [],
-    hora_inicio: t("hora_inicio"),
-    hora_fin: t("hora_fin"),
-    armado,
-    armado_fecha: armado ? t("armado_fecha") : "",
-    armado_hora_inicio: armado ? t("armado_hora_inicio") : "",
-    armado_hora_fin: armado ? t("armado_hora_fin") : "",
+    ...lugar,
+    se_repite: lugar.forma === "semanal",
     asistentes: t("asistentes") === "" ? "" : Number(t("asistentes")),
     cobra_entrada: fd.get("cobra_entrada") === "si",
     valor_entrada: fd.get("cobra_entrada") === "si" && t("valor_entrada") !== "" ? Number(t("valor_entrada")) : "",
@@ -79,30 +70,6 @@ export function cuerpoDelFormulario(form: HTMLFormElement): Record<string, unkno
   return cuerpo;
 }
 
-/** Lo que necesita /api/espacios/disponibilidad, o null si todavía falta algo. */
-export function consultaDisponibilidad(c: Record<string, unknown>): Record<string, unknown> | null {
-  const fecha = /^\d{4}-\d{2}-\d{2}$/;
-  const hora = /^\d{2}:\d{2}$/;
-  if (!c.espacio || !fecha.test(String(c.fecha_desde)) || !fecha.test(String(c.fecha_hasta))) return null;
-  if (!hora.test(String(c.hora_inicio)) || !hora.test(String(c.hora_fin))) return null;
-  if (String(c.hora_fin) <= String(c.hora_inicio)) return null;
-  if (c.se_repite && !(c.dias_semana as string[]).length) return null;
-  if (c.armado && (!fecha.test(String(c.armado_fecha)) || !hora.test(String(c.armado_hora_inicio)) || !hora.test(String(c.armado_hora_fin))))
-    return null;
-  return {
-    espacio: c.espacio,
-    fecha_desde: c.fecha_desde,
-    fecha_hasta: c.fecha_hasta,
-    dias_semana: c.dias_semana ?? [],
-    hora_inicio: c.hora_inicio,
-    hora_fin: c.hora_fin,
-    armado: c.armado,
-    armado_fecha: c.armado_fecha,
-    armado_hora_inicio: c.armado_hora_inicio,
-    armado_hora_fin: c.armado_hora_fin,
-  };
-}
-
 /** Caja con el resultado de la consulta de disponibilidad. */
 export function cajaDisponibilidad(d: Disponibilidad, modo: Modo): string {
   const tono = d.estado === "libre" ? "good" : d.estado === "condicionada" ? "warn" : "bad";
@@ -111,6 +78,12 @@ export function cajaDisponibilidad(d: Disponibilidad, modo: Modo): string {
   const mensaje =
     modo === "equipo" && d.estado === "condicionada" ? "En ese horario ya hay actividades u otros eventos. Se puede cargar igual." : d.mensaje;
   let html = `<div class="disp ${tono}"><b>${titulo}</b><p>${esc(mensaje)}</p>`;
+  if (d.cuales?.length) {
+    // Cuál se pisa y qué días: el resto está libre.
+    html += `<ul class="disp-lista">${d.cuales
+      .map((c) => `<li><b>${esc(c.nombre)}:</b> ${esc(enLista([...c.fechas.slice(0, 6).map(diaCorto), ...(c.fechas.length > 6 ? [`${c.fechas.length - 6} días más`] : [])]))}</li>`)
+      .join("")}</ul>`;
+  }
   if (!d.anticipacion_ok && d.dias_faltan >= 0) {
     html += `<p class="disp-nota">Faltan ${d.dias_faltan} días y se pide con ${d.dias_anticipacion} de anticipación. ${
       modo === "publico" ? "Podés mandarlo igual, pero puede que no lleguemos a evaluarlo." : "Se puede cargar igual."
@@ -122,7 +95,8 @@ export function cajaDisponibilidad(d: Disponibilidad, modo: Modo): string {
       .map((c) => {
         const que = c.tipo === "actividad" ? "Actividad" : c.tipo === "bloqueo" ? "Bloqueo" : `Evento ${codigoCorto(c.extra?.numero)}`;
         const quien = c.extra?.responsable_nombre || c.extra?.institucion || "";
-        return `<li><b>${esc(que)}:</b> ${esc(c.titulo)} · ${esc(c.fecha.slice(8, 10))}/${esc(c.fecha.slice(5, 7))} ${esc(c.desde)}–${esc(
+        const donde = d.cuales && new Set(d.cuales.map((x) => x.espacio)).size > 1 ? d.cuales.find((x) => x.espacio === c.espacio)?.nombre : "";
+        return `<li><b>${esc(que)}:</b> ${esc(c.titulo)}${donde ? ` · ${esc(donde)}` : ""} · ${esc(c.fecha.slice(8, 10))}/${esc(c.fecha.slice(5, 7))} ${esc(c.desde)}–${esc(
           c.hasta,
         )}${quien ? ` · ${esc(quien)}` : ""}</li>`;
       })
@@ -141,9 +115,6 @@ function campo(etiqueta: string, control: string, ayuda = "", ancho = ""): strin
 
 /** El HTML del formulario completo. */
 export function htmlFormulario(datos: DatosFormulario, modo: Modo): string {
-  const sedes = datos.sedes.map((s) => `<option value="${esc(s.id)}">${esc(s.nombre)}</option>`).join("");
-  const unaSede = datos.sedes.length === 1;
-  const minimo = datos.hoy;
   const equipo = modo === "equipo";
 
   const institucion = equipo
@@ -162,38 +133,13 @@ export function htmlFormulario(datos: DatosFormulario, modo: Modo): string {
   return `
   <fieldset class="bloque">
     <legend><span class="num">1</span> Dónde</legend>
-    <div class="form-grid">
-      ${campo("Sede", `<select name="sede" ${unaSede ? "disabled" : ""} required>${unaSede ? "" : '<option value="">Elegí…</option>'}${sedes}</select>`)}
-      ${campo("Espacio", `<select name="espacio" required><option value="">Elegí primero la sede…</option></select>`)}
-    </div>
+    ${htmlDonde(datos.sedes)}
     <div class="espacio-info hidden" data-espacio-info></div>
   </fieldset>
 
   <fieldset class="bloque">
     <legend><span class="num">2</span> Cuándo</legend>
-    <div class="form-grid tres">
-      ${campo("Día", `<input type="date" name="fecha_desde" required min="${esc(minimo)}" />`)}
-      ${campo("Desde", `<select name="hora_inicio" required>${opcionesHora()}</select>`)}
-      ${campo("Hasta", `<select name="hora_fin" required>${opcionesHora()}</select>`)}
-    </div>
-    <div class="opciones">
-      <label class="chk"><input type="checkbox" name="varios_dias" value="si" /> Dura más de un día</label>
-      <label class="chk"><input type="checkbox" name="se_repite" value="si" /> Se repite cada semana</label>
-      <label class="chk"><input type="checkbox" name="armado" value="si" /> Necesitamos entrar antes a armar</label>
-    </div>
-    <div class="form-grid tres hidden" data-varios-dias>
-      ${campo("Último día", `<input type="date" name="fecha_hasta" min="${esc(minimo)}" />`, "Mismo horario cada día.")}
-    </div>
-    <div class="hidden" data-repite>
-      <div class="sub-titulo">Qué días</div>
-      <div class="opciones dias">${Object.entries(DIAS).map(([k, v]) => `<label class="chk chico"><input type="checkbox" name="dias_semana" value="${k}" /> ${v}</label>`).join("")}</div>
-      <div class="form-grid tres" style="margin-top:14px">${campo("Hasta el día", `<input type="date" name="repite_hasta" min="${esc(minimo)}" />`, "Hasta un año.")}</div>
-    </div>
-    <div class="form-grid tres hidden" data-armado>
-      ${campo("Día de armado", `<input type="date" name="armado_fecha" min="${esc(minimo)}" />`)}
-      ${campo("Desde", `<select name="armado_hora_inicio">${opcionesHora()}</select>`)}
-      ${campo("Hasta", `<select name="armado_hora_fin">${opcionesHora()}</select>`)}
-    </div>
+    ${htmlCuando({}, datos.hoy, "Necesitamos entrar antes a armar")}
     <div data-disponibilidad aria-live="polite"></div>
   </fieldset>
 
@@ -256,131 +202,50 @@ export function htmlFormulario(datos: DatosFormulario, modo: Modo): string {
  * consulta de disponibilidad en el momento.
  */
 export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario, modo: Modo): void {
-  const sede = form.elements.namedItem("sede") as HTMLSelectElement;
-  const espacio = form.elements.namedItem("espacio") as HTMLSelectElement;
   const info = form.querySelector<HTMLElement>("[data-espacio-info]")!;
   const caja = form.querySelector<HTMLElement>("[data-disponibilidad]")!;
 
-  const llenarEspacios = () => {
-    const lista = datos.espacios.filter((e) => e.sede === sede.value);
-    espacio.innerHTML = sede.value
-      ? `<option value="">Elegí…</option>` + lista
-          .map((e) => `<option value="${esc(e.id)}">${esc(e.nombre)}${e.cerrado_hasta ? ` (no disponible hasta el ${esc(fecha(e.cerrado_hasta))})` : ""}</option>`)
-          .join("")
-      : `<option value="">Elegí primero la sede…</option>`;
-    if (lista.length === 1) espacio.value = lista[0].id;
-    mostrarInfo();
-  };
   const avisoCapacidad = form.querySelector<HTMLElement>("[data-capacidad]")!;
   const personas = form.elements.namedItem("asistentes") as HTMLInputElement;
+  const elegidos = () => {
+    const ids = new FormData(form).getAll("espacios").map(String);
+    return datos.espacios.filter((e) => ids.includes(e.id));
+  };
   const revisarCapacidad = () => {
-    const e = datos.espacios.find((x) => x.id === espacio.value);
-    const pasa = !!e?.capacidad && Number(personas.value) > e.capacidad;
+    const l = elegidos();
+    // Entre varios se suman los lugares, si todos tienen su capacidad cargada.
+    const cabe = l.length && l.every((e) => e.capacidad) ? l.reduce((t, e) => t + e.capacidad!, 0) : 0;
+    const pasa = !!cabe && Number(personas.value) > cabe;
     avisoCapacidad.classList.toggle("hidden", !pasa);
-    avisoCapacidad.innerHTML = pasa ? `<p>Ese espacio es para ${e!.capacidad} personas. Se puede pedir igual, pero hay que evaluarlo.</p>` : "";
+    avisoCapacidad.innerHTML = pasa
+      ? `<p>${l.length > 1 ? `Entre todos, esos espacios son para ${cabe} personas.` : `Ese espacio es para ${cabe} personas.`} Se puede pedir igual, pero hay que evaluarlo.</p>`
+      : "";
   };
   personas.addEventListener("input", revisarCapacidad);
   const mostrarInfo = () => {
     revisarCapacidad();
-    const e = datos.espacios.find((x) => x.id === espacio.value);
-    if (!e) {
-      info.classList.add("hidden");
-      info.innerHTML = "";
-      return;
-    }
-    const s = datos.sedes.find((x) => x.id === e.sede);
-    const partes = [
-      nombreDe(TIPOS_ESPACIO, e.tipo),
-      e.capacidad ? `hasta ${e.capacidad} personas` : "",
-      s?.direccion ?? "",
-    ].filter(Boolean);
-    info.innerHTML = `<div class="ei-linea">${esc(partes.join(" · "))}</div>${
-      e.caracteristicas?.length
-        ? `<div class="ei-chips">${e.caracteristicas.map((c) => `<span class="pill neutral">${esc(nombreDe(CARACTERISTICAS, c))}</span>`).join("")}</div>`
-        : ""
-    }`;
-    info.classList.remove("hidden");
+    const l = elegidos();
+    const s = datos.sedes.find((x) => x.id === l[0]?.sede);
+    const datosDe = (e: EspacioPublico) => [nombreDe(TIPOS_ESPACIO, e.tipo), e.capacidad ? `hasta ${e.capacidad} personas` : ""].filter(Boolean).join(" · ");
+    const renglon = (e: EspacioPublico) =>
+      `<div class="ei-linea">${l.length > 1 ? `<b>${esc(e.nombre)}</b> · ` : ""}${esc([datosDe(e), l.length === 1 ? (s?.direccion ?? "") : ""].filter(Boolean).join(" · "))}</div>${
+        l.length === 1 && e.caracteristicas?.length
+          ? `<div class="ei-chips">${e.caracteristicas.map((c) => `<span class="pill neutral">${esc(nombreDe(CARACTERISTICAS, c))}</span>`).join("")}</div>`
+          : ""
+      }`;
+    info.innerHTML = l.map(renglon).join("") + (l.length > 1 && s?.direccion ? `<div class="ei-linea">${esc(s.direccion)}</div>` : "");
+    info.classList.toggle("hidden", !l.length);
   };
 
-  sede.addEventListener("change", () => {
-    llenarEspacios();
-    consultar();
-  });
-  espacio.addEventListener("change", () => {
-    mostrarInfo();
-    consultar();
-  });
-  if (datos.sedes.length === 1) {
-    sede.value = datos.sedes[0].id;
-    llenarEspacios();
-  }
-
-  const alternar = (casilla: string, selector: string, obligatorio = true) => {
+  const alternar = (casilla: string, selector: string) => {
     const c = form.elements.namedItem(casilla) as HTMLInputElement;
     const zona = form.querySelector<HTMLElement>(selector)!;
-    const aplicar = () => {
-      zona.classList.toggle("hidden", !c.checked);
-      if (obligatorio) zona.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select").forEach((i) => (i.required = c.checked));
-    };
-    c.addEventListener("change", () => {
-      aplicar();
-      consultar();
-    });
+    const aplicar = () => zona.classList.toggle("hidden", !c.checked);
+    c.addEventListener("change", aplicar);
     aplicar();
   };
-  alternar("varios_dias", "[data-varios-dias]");
-  alternar("se_repite", "[data-repite]", false);
-  alternar("armado", "[data-armado]");
-  alternar("cobra_entrada", "[data-entrada]", false);
-  alternar("riesgo", "[data-riesgo]", false);
-
-  // «Más de un día» y «cada semana» son cosas distintas: prender una apaga la otra.
-  const casilla = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
-  const deRepetir = () => {
-    const si = casilla("se_repite").checked;
-    casilla("repite_hasta").required = si;
-    if (!si) return;
-    // El día de la primera fecha viene marcado.
-    const f = casilla("fecha_desde").value;
-    if (f) {
-      const d = ["dom", "lun", "mar", "mie", "jue", "vie", "sab"][new Date(f + "T12:00:00Z").getUTCDay()];
-      form.querySelector<HTMLInputElement>(`[name="dias_semana"][value="${d}"]`)!.checked = true;
-    }
-  };
-  for (const [a, b] of [["varios_dias", "se_repite"], ["se_repite", "varios_dias"]]) {
-    casilla(a).addEventListener("change", () => {
-      if (casilla(a).checked && casilla(b).checked) {
-        casilla(b).checked = false;
-        casilla(b).dispatchEvent(new Event("change", { bubbles: true }));
-      }
-      deRepetir();
-    });
-  }
-  casilla("fecha_desde").addEventListener("change", deRepetir);
-
-  // La hora de fin empieza sugerida dos horas después de la de inicio.
-  const enlazarHoras = (de: string, a: string) => {
-    const ini = form.elements.namedItem(de) as HTMLSelectElement;
-    const fin = form.elements.namedItem(a) as HTMLSelectElement;
-    ini.addEventListener("change", () => {
-      if (!ini.value || (fin.value && fin.value > ini.value)) return;
-      const lista = [...fin.options].map((o) => o.value).filter((v) => v > ini.value);
-      fin.value = lista[Math.min(3, lista.length - 1)] ?? "";
-    });
-  };
-  enlazarHoras("hora_inicio", "hora_fin");
-  enlazarHoras("armado_hora_inicio", "armado_hora_fin");
-
-  // El último día y el armado no pueden quedar antes / después del primero.
-  const desde = form.elements.namedItem("fecha_desde") as HTMLInputElement;
-  desde.addEventListener("change", () => {
-    const hasta = form.elements.namedItem("fecha_hasta") as HTMLInputElement;
-    hasta.min = desde.value || datos.hoy;
-    casilla("repite_hasta").min = desde.value || datos.hoy;
-    const arm = form.elements.namedItem("armado_fecha") as HTMLInputElement;
-    if (desde.value) arm.max = desde.value;
-    if (!arm.value && desde.value) arm.value = desde.value;
-  });
+  alternar("cobra_entrada", "[data-entrada]");
+  alternar("riesgo", "[data-riesgo]");
 
   // En el equipo: si el nombre coincide con una institución cargada, se usa esa.
   if (modo === "equipo") {
@@ -401,7 +266,7 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
   function consultar() {
     window.clearTimeout(reloj);
     reloj = window.setTimeout(async () => {
-      const q = consultaDisponibilidad(cuerpoDelFormulario(form));
+      const q = consultaDisponibilidad(leerDondeCuando(form));
       if (!q) {
         caja.innerHTML = "";
         ultima = "";
@@ -419,11 +284,15 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
       }
     }, 350);
   }
-  form.addEventListener("change", (e) => {
-    const n = (e.target as HTMLInputElement)?.name;
-    if (["fecha_desde", "fecha_hasta", "hora_inicio", "hora_fin", "armado_fecha", "armado_hora_inicio", "armado_hora_fin", "dias_semana", "repite_hasta"].includes(n))
+  activarDondeCuando(form, {
+    sedes: datos.sedes,
+    espacios: datos.espacios,
+    alCambiar: () => {
+      mostrarInfo();
       consultar();
+    },
   });
+  mostrarInfo();
 }
 
 export function normalizar(s: string): string {

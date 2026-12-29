@@ -41,10 +41,12 @@ export function diaEnCatamarca(momento?: string): string {
 
 const DIA = ["dom", "lun", "mar", "mie", "jue", "vie", "sab"];
 /** Los días en que el pedido usa el espacio, entre dos fechas. */
-export function diasDe(p: Pick<Pedido, "fecha_desde" | "fecha_hasta" | "dias_semana">, desde = p.fecha_desde, hasta = p.fecha_hasta || p.fecha_desde): string[] {
+export function diasDe(p: Pick<Pedido, "fecha_desde" | "fecha_hasta" | "dias_semana" | "fechas" | "sin_fechas">, desde = p.fecha_desde, hasta = p.fecha_hasta || p.fecha_desde): string[] {
+  if (p.fechas?.length) return p.fechas.map((x) => x.fecha).filter((f) => f >= desde && f <= hasta);
   const fin = p.fecha_hasta || p.fecha_desde;
   const salida: string[] = [];
   for (let f = desde > p.fecha_desde ? desde : p.fecha_desde; f <= fin && f <= hasta && salida.length < 400; f = sumarDias(f, 1)) {
+    if (p.sin_fechas?.includes(f)) continue;
     if (!p.dias_semana?.length || p.dias_semana.includes(DIA[new Date(f + "T12:00:00Z").getUTCDay()])) salida.push(f);
   }
   return salida;

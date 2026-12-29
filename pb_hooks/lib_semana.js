@@ -30,12 +30,21 @@ function armar(app, desde) {
       for (let k = 0; k < occ.pedidos.length; k++) {
         const p = occ.pedidos[k];
         if (P.CONFIRMADOS.indexOf(p.estado) < 0) continue;
-        const ocs = A.ocupacionesDePedido(p).filter((o) => o.fecha >= lunes && o.fecha <= domingo);
+        const ocs = A.ocupacionesDePedido(p).filter((o) => o.espacio === esp.id && o.fecha >= lunes && o.fecha <= domingo);
         for (let n = 0; n < ocs.length; n++) {
           confirmados.push(ocs[n]);
+          // El mismo evento a la misma hora en varios espacios es un solo renglón.
+          const igual = eventos.filter(
+            (x) => x.id === p.id && x.fecha === ocs[n].fecha && x.desde === A.hhmm(ocs[n].ini) && x.hasta === A.hhmm(ocs[n].fin) && x.armado === (ocs[n].parte === "armado")
+          )[0];
+          if (igual) {
+            igual.lugares.push(esp.getString("nombre"));
+            igual.espacio = M.enLista(igual.lugares);
+            continue;
+          }
           eventos.push({
             id: p.id, codigo: P.codigoCorto(p.numero), fecha: ocs[n].fecha, desde: A.hhmm(ocs[n].ini), hasta: A.hhmm(ocs[n].fin),
-            espacio: esp.getString("nombre"), titulo: p.titulo, institucion: p.institucion_nombre, armado: ocs[n].parte === "armado",
+            espacio: esp.getString("nombre"), lugares: [esp.getString("nombre")], titulo: p.titulo, institucion: p.institucion_nombre, armado: ocs[n].parte === "armado",
           });
         }
       }

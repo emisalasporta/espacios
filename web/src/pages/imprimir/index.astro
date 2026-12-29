@@ -25,7 +25,7 @@ import ImprimirLayout from "../../layouts/ImprimirLayout.astro";
   import { esc, fechaLarga, hoyInput, mensajeDeError } from "../../lib/ui";
   import { codigoCorto } from "../../lib/catalogos";
   import { configuracion, listaEspacios } from "../../lib/datos";
-  import { cuando } from "../../lib/mensajes";
+  import { cuando, detalleEspacios, enLista } from "../../lib/mensajes";
   import { completarComodato } from "../../lib/comodato";
 
   const hoja = document.getElementById("hoja")!;
@@ -41,15 +41,18 @@ import ImprimirLayout from "../../layouts/ImprimirLayout.astro";
 
   async function pedidoYLugar() {
     const [p, espacios] = await Promise.all([pb.collection("esp_pedidos").getOne<Pedido>(q.get("id") ?? "", { requestKey: null }), listaEspacios()]);
-    const e = espacios.find((x) => x.id === p.espacio);
-    return { p, espacio: e?.nombre ?? "", sede: e?.expand?.sede?.nombre ?? "" };
+    const ids = p.espacios?.length ? p.espacios : [p.espacio];
+    const nombre = (id: string) => espacios.find((x) => x.id === id)?.nombre ?? "";
+    // Con varios espacios, el comodato dice qué se hace en cada uno.
+    const detalle = detalleEspacios(p, nombre);
+    return { p, espacio: enLista(ids.map(nombre)), detalle: detalle.length ? ` (${detalle.join("; ")})` : "", sede: espacios.find((x) => x.id === ids[0])?.expand?.sede?.nombre ?? "" };
   }
 
   async function comodato(cfg: Config) {
-    const { p, espacio, sede } = await pedidoYLugar();
+    const { p, espacio, detalle, sede } = await pedidoYLugar();
     document.title = `Comodato ${codigoCorto(p.numero)}`;
     const ayudaPedido = await pb.send<Ayuda>(`/api/espacios/pedidos/${p.id}/ayuda`, { method: "GET", requestKey: null });
-    const texto = completarComodato(cfg, p, espacio, sede, hoyInput(), ayudaPedido.inventariables);
+    const texto = completarComodato(cfg, p, espacio + detalle, sede, hoyInput(), ayudaPedido.inventariables);
     const [titulo, ...resto] = texto.split("\n");
     hoja.innerHTML = `${membrete(cfg, `Pedido ${codigoCorto(p.numero)}`)}
       <div class="cuerpo" contenteditable="true" spellcheck="false"><h1>${esc(titulo)}</h1>${resto

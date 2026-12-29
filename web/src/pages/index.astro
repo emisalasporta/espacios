@@ -21,11 +21,11 @@ import AppLayout from "../layouts/AppLayout.astro";
   import { requiereSesion, usuarioActual, veTodo, esResponsable, esMesa, puedeGestionar, esDireccion, esAdmin } from "../lib/auth";
   import { esc, enlace, hoyInput, mensajeDeError } from "../lib/ui";
   import { codigoCorto, pillEstado, ESTADOS_TAREA } from "../lib/catalogos";
-  import { configuracion, listaEspacios, listaSedes, listaUsuarios, nombreEspacio } from "../lib/datos";
+  import { configuracion, listaEspacios, listaSedes, listaUsuarios, nombreEspacio, nombreEspacios } from "../lib/datos";
   import {
     paraResponder, faltaAvisar, faltaLlamar, comodatosPorFirmar, segurosPorPresentar, contraPorEntregar, contraDefinida, faltaParaCompletar, porCerrar, proximos, tareasAbiertas, textoPlazo, sumarDias, type Alerta,
   } from "../lib/alertas";
-  import { diaCorto, diaDeLista } from "../lib/mensajes";
+  import { diaCorto, diaDeLista, enLista, juntarEspacios } from "../lib/mensajes";
 
   const zona = document.getElementById("paneles")!;
   const alDia = document.getElementById("al-dia")!;
@@ -36,7 +36,7 @@ import AppLayout from "../layouts/AppLayout.astro";
   function fila(p: Pedido, espacios: Espacio[], lado: string): string {
     return `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}">
       <span class="n">${codigoCorto(p.numero)}</span>
-      <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(p.institucion_nombre)} · ${esc(nombreEspacio(espacios, p.espacio, false))} · ${esc(diaDeLista(p))}</span></span>
+      <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(p.institucion_nombre)} · ${esc(nombreEspacios(espacios, p, false))} · ${esc(diaDeLista(p))}</span></span>
       <span class="lado">${lado}</span>
     </a>`;
   }
@@ -182,13 +182,13 @@ import AppLayout from "../layouts/AppLayout.astro";
         {
           titulo: "Falta anotar cómo quedó el espacio",
           alerta: true,
-          filas: pedidos.filter((p) => p.estado === "finalizado" && !p.devolucion).map((p) => fila(p, espacios, "")),
+          filas: pedidos.filter((p) => p.estado === "finalizado" && !p.devolucion).map((p) => fila(p, todos, "")),
           siVacio: "",
         },
         {
           titulo: "Próximas dos semanas en tus espacios",
-          filas: eventos.map((i) => {
-            const cuerpo = `<span class="txt"><b>${esc(i.titulo)}${i.tipo === "armado" ? " (armado)" : i.tipo === "bloqueo" ? " (no disponible)" : ""}</b><span>${esc(nombreEspacio(espacios, i.espacio, false))}${i.detalle ? " · " + esc(i.detalle) : ""}</span></span>
+          filas: juntarEspacios(eventos).map(({ i, lugares }) => {
+            const cuerpo = `<span class="txt"><b>${esc(i.titulo)}${i.tipo === "armado" ? " (armado)" : i.tipo === "bloqueo" ? " (no disponible)" : ""}</b><span>${esc(enLista(lugares.map((x) => nombreEspacio(espacios, x, false))))}${i.detalle ? " · " + esc(i.detalle) : ""}</span></span>
               <span class="lado"><span>${esc(diaCorto(i.fecha))}</span><span>${esc(i.desde)} a ${esc(i.hasta)}</span></span>`;
             return i.tipo === "bloqueo" ? `<div class="fila">${cuerpo}</div>` : `<a class="fila" href="${enlace("/pedidos/ficha", { id: i.id })}">${cuerpo}</a>`;
           }),

@@ -68,7 +68,7 @@ function recibir(app, r) {
     return 0;
   }
   if (ya.length) return 0;
-  const l = P.lugarDe(app, r.getString("espacio"));
+  const l = P.lugarDe(app, P.espaciosDe(r));
   let items = P.itemsLimpios(r.get("contra_items"));
   const detalle = P.texto(r.getString("contra_detalle"), 150);
   // Lo escrito a mano también se anota, junto con lo elegido de la lista.

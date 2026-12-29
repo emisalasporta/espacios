@@ -21,11 +21,11 @@ const dir = mkdtempSync(join(tmpdir(), "espacios-lib-"));
 const entrada = join(dir, "entrada.ts");
 writeFileSync(
   entrada,
-  ["alertas", "mensajes", "catalogos", "formularioPedido", "ui", "contraprestacion", "comodato", "auth"].map((m) => `export * as ${m} from ${JSON.stringify(join(lib, m))};`).join("\n"),
+  ["alertas", "mensajes", "catalogos", "formularioPedido", "dondeCuando", "ui", "contraprestacion", "comodato", "auth"].map((m) => `export * as ${m} from ${JSON.stringify(join(lib, m))};`).join("\n"),
 );
 const salida = join(dir, "libs.mjs");
 await build({ entryPoints: [entrada], bundle: true, format: "esm", platform: "node", outfile: salida, logLevel: "silent", define: { "import.meta.env": "{}" } });
-const { alertas, mensajes, catalogos, formularioPedido: fp, ui, contraprestacion: contra, comodato, auth } = await import(pathToFileURL(salida).href);
+const { alertas, mensajes, catalogos, formularioPedido: fp, dondeCuando: dc, ui, contraprestacion: contra, comodato, auth } = await import(pathToFileURL(salida).href);
 
 /* ───────────── La pantalla y el servidor hablan igual ───────────── */
 
@@ -168,6 +168,19 @@ test("la pantalla y el correo escriben igual las fechas", () => {
   assert.equal(mensajes.cuando(semanal), M.cuando(semanal));
   assert.equal(mensajes.cuando(PEDIDO), M.cuando(PEDIDO));
   assert.equal(mensajes.diaCorto("2027-01-01"), M.dia("2027-01-01"));
+  // Días sueltos, con el mismo horario o cada uno con el suyo; y días sacados.
+  const f = (fecha, a = "17:00", b = "21:00") => ({ fecha, hora_inicio: a, hora_fin: b });
+  const sueltos = { ...PEDIDO, fecha_desde: "2026-09-07", fecha_hasta: "2026-09-09", fechas: [f("2026-09-07"), f("2026-09-09")] };
+  assert.equal(mensajes.cuando(sueltos), "los días lunes 07/09 y miércoles 09/09, de 17:00 a 21:00");
+  const distintos = { ...sueltos, fechas: [f("2026-09-07"), f("2026-09-09", "10:00", "12:00")] };
+  assert.equal(mensajes.cuando(distintos), "el lunes 07/09 de 17:00 a 21:00 y el miércoles 09/09 de 10:00 a 12:00");
+  const corridos = { ...PEDIDO, fecha_desde: "2026-09-07", fecha_hasta: "2026-09-11", sin_fechas: ["2026-09-08", "2026-09-10"] };
+  assert.equal(mensajes.cuando(corridos), "del lunes 07/09 al viernes 11/09, menos el martes 08/09 y el jueves 10/09, de 17:00 a 21:00");
+  for (const x of [sueltos, distintos, corridos, { ...semanal, sin_fechas: ["2026-09-03"] }]) assert.equal(mensajes.cuando(x), M.cuando(x));
+  const usos = { ...PEDIDO, usos: [{ espacio: "a", que: "Partidos" }, { espacio: "b", hora_inicio: "09:00", hora_fin: "10:00" }, { espacio: "c" }] };
+  assert.deepEqual(mensajes.detalleEspacios(usos, (id) => id), ["a: Partidos", "b: de 09:00 a 10:00"]);
+  assert.deepEqual(M.detalleEspacios(usos, { a: "a", b: "b", c: "c" }), ["a: Partidos", "b: de 09:00 a 10:00"]);
+  assert.match(mensajes.cuandoCorto({ ...sueltos, fechas: ["01", "03", "05", "08"].map((d) => f("2026-09-" + d)) }), /^4 días sueltos/);
 });
 
 test("aviso al profe de una actividad que se suspende", () => {
@@ -176,6 +189,9 @@ test("aviso al profe de una actividad que se suspende", () => {
   assert.match(t, /sábado 12\/09 de 17:00 a 21:00 Cancha 1 \(Poli Capital\)/);
   assert.match(t, /«Escuela de vóley» no se va a poder hacer/);
   assert.match(mensajes.mensajeTaller({ nombre: "X" }, PEDIDO, DATOS, []), /^Hola, te escribimos/);
+  // Con horario propio en ese espacio, se avisa ese.
+  const p = { ...PEDIDO, usos: [{ espacio: "e2", hora_inicio: "09:00", hora_fin: "10:00" }] };
+  assert.match(mensajes.mensajeTaller({ nombre: "X" }, p, DATOS, ["2026-09-12", "2026-09-13"], "e2"), /sábado 12\/09, domingo 13\/09 de 09:00 a 10:00/);
 });
 
 /* ───────────── Contraprestación y comodato ───────────── */
@@ -185,12 +201,21 @@ const NEC = (id, c) => ({ id, nombre: id, clase: "fija", prioridad: "media", can
 test("contraprestación: la cuenta de referencia", () => {
   assert.equal(contra.horasDe(PEDIDO), 4);
   assert.equal(contra.horasDe({ ...PEDIDO, fecha_hasta: "2026-09-13", hora_fin: "18:30" }), 3);
-  assert.deepEqual(contra.referencia(PEDIDO, 20000, 50), { horas: 4, valorHora: 20000, total: 80000, porcentaje: 50, pedir: 40000 });
+  assert.deepEqual(contra.referencia(PEDIDO, [{ id: "e1", nombre: "Cancha", valor_hora: 20000 }], 50), {
+    total: 80000, porcentaje: 50, pedir: 40000, renglones: [{ nombre: "Cancha", horas: 4, valorHora: 20000, total: 80000 }], sinValor: [],
+  });
+  // Varios espacios: se suman las horas de cada uno, con su horario y su valor.
+  const varios = { ...PEDIDO, usos: [{ espacio: "e2", hora_inicio: "09:00", hora_fin: "10:30" }] };
+  const r = contra.referencia(varios, [{ id: "e1", nombre: "Cancha", valor_hora: 20000 }, { id: "e2", nombre: "SUM", valor_hora: 10000 }, { id: "e3", nombre: "Pista" }], 50);
+  assert.deepEqual([r.total, r.pedir, r.sinValor, r.renglones.map((x) => x.horas)], [95000, 47500, ["Pista"], [4, 1.5]]);
+  // Días sueltos, cada uno con sus horas; un día sacado no se cuenta.
+  assert.equal(contra.horasDe({ ...PEDIDO, fecha_desde: "2026-09-07", fecha_hasta: "2026-09-09", fechas: [{ fecha: "2026-09-07", hora_inicio: "09:00", hora_fin: "10:00" }, { fecha: "2026-09-09", hora_inicio: "09:00", hora_fin: "12:00" }] }), 4);
+  assert.equal(contra.horasDe({ ...PEDIDO, fecha_desde: "2026-09-07", fecha_hasta: "2026-09-11", sin_fechas: ["2026-09-09"] }), 16);
   // Todos los martes y jueves de tres semanas: 6 veces de 4 horas.
   assert.equal(contra.horasDe({ ...PEDIDO, fecha_desde: "2026-09-01", fecha_hasta: "2026-09-17", dias_semana: ["mar", "jue"] }), 24);
   assert.equal(contra.porcentajeDe({ porcentaje_contra: 50, porcentajes_contra: { estado: 0 } }, "estado"), 0);
   assert.equal(contra.porcentajeDe({ porcentaje_contra: 50 }, "club"), 50);
-  assert.equal(contra.referencia(PEDIDO, 0, 50), null, "sin valor por hora no se inventa nada");
+  assert.equal(contra.referencia(PEDIDO, [{ id: "e1", nombre: "Cancha" }], 50), null, "sin valor por hora no se inventa nada");
 });
 
 test("contraprestación: propone lo urgente primero y no se pasa del valor", () => {
@@ -354,11 +379,11 @@ test("el formulario arma el cuerpo y la consulta de disponibilidad", () => {
   const { window } = new JSDOM(`<form>
     <input name="institucion_nombre" value="  Club Norte "><input name="institucion_tipo" value="club">
     <input name="solicitante_nombre" value="Ana"><input name="solicitante_telefono" value="383">
-    <input name="titulo" value="Fiesta"><input name="tipo_evento" value="otro"><input name="espacio" value="e1">
+    <input name="titulo" value="Fiesta"><input name="tipo_evento" value="otro"><input type="checkbox" name="espacios" value="e1" checked><input type="checkbox" name="espacios" value="e2">
     <input name="fecha_desde" value="2026-09-01"><input name="fecha_hasta" value="2026-09-05">
     <input name="hora_inicio" value="10:00"><input name="hora_fin" value="12:00"><input name="asistentes" value="80">
     <input type="checkbox" name="necesidades" value="sillas" checked><input type="checkbox" name="necesidades" value="sonido">
-    <input type="checkbox" name="varios_dias" value="si">
+    <input type="radio" name="forma" value="dia" checked><input type="radio" name="forma" value="corridos">
     <input type="checkbox" name="armado" value="si" checked><input name="armado_fecha" value="2026-08-31">
     <input name="armado_hora_inicio" value="18:00"><input name="armado_hora_fin" value="20:00">
     <input name="sitio_web" value="">
@@ -372,14 +397,14 @@ test("el formulario arma el cuerpo y la consulta de disponibilidad", () => {
   assert.equal(c.armado, true);
   assert.equal(c.cobra_entrada, false);
   assert.ok(!("institucion" in c) && !("pedido_por" in c));
-  const q = fp.consultaDisponibilidad(c);
+  const q = dc.consultaDisponibilidad(c);
   assert.deepEqual(q, {
-    espacio: "e1", fecha_desde: "2026-09-01", fecha_hasta: "2026-09-01", hora_inicio: "10:00", hora_fin: "12:00",
+    espacios: ["e1"], usos: [], fechas: [], sin_fechas: [], fecha_desde: "2026-09-01", fecha_hasta: "2026-09-01", hora_inicio: "10:00", hora_fin: "12:00",
     armado: true, armado_fecha: "2026-08-31", armado_hora_inicio: "18:00", armado_hora_fin: "20:00", dias_semana: [],
   });
-  assert.equal(fp.consultaDisponibilidad({ ...c, hora_fin: "09:00" }), null, "termina antes de empezar");
-  assert.equal(fp.consultaDisponibilidad({ ...c, espacio: "" }), null);
-  assert.equal(fp.consultaDisponibilidad({ ...c, armado_fecha: "" }), null);
+  assert.equal(dc.consultaDisponibilidad({ ...c, hora_fin: "09:00" }), null, "termina antes de empezar");
+  assert.equal(dc.consultaDisponibilidad({ ...c, espacios: [] }), null);
+  assert.equal(dc.consultaDisponibilidad({ ...c, armado_fecha: "" }), null);
   assert.equal(fp.normalizar("  Club Atlético  ÑANDÚ!! "), "club atletico nandu");
 });
 

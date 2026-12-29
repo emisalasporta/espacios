@@ -3,7 +3,8 @@
  * personas). Se piden una vez por pantalla y se reutilizan.
  */
 import { ponerListas } from "./catalogos";
-import { pb, type Config, type Espacio, type Sede, type Usuario } from "./pocketbase";
+import { enLista } from "./mensajes";
+import { pb, type Config, type Espacio, type Pedido, type Sede, type Usuario } from "./pocketbase";
 
 let cfg: Promise<Config> | null = null;
 let sedes: Promise<Sede[]> | null = null;
@@ -52,6 +53,13 @@ export function nombreEspacio(lista: Espacio[], id: string, conSede = true): str
   const e = lista.find((x) => x.id === id);
   if (!e) return "Espacio dado de baja";
   return conSede && e.expand?.sede ? `${e.nombre} · ${e.expand.sede.nombre}` : e.nombre;
+}
+
+/** Los espacios de un evento: "Cancha 1 y Pista · Polideportivo Capital". */
+export function nombreEspacios(lista: Espacio[], p: Pick<Pedido, "espacio" | "espacios">, conSede = true): string {
+  const ids = p.espacios?.length ? p.espacios : [p.espacio];
+  const sede = lista.find((x) => x.id === ids[0])?.expand?.sede?.nombre;
+  return enLista(ids.map((id) => nombreEspacio(lista, id, false))) + (conSede && sede ? ` · ${sede}` : "");
 }
 
 export function nombrePersona(lista: Usuario[], id?: string): string {

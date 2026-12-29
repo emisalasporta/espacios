@@ -81,7 +81,10 @@ routerAdd("POST", "/api/espacios/disponibilidad", (e) => {
   const gestion = P.rolTiene(P.rolDe(e.auth), P.ROLES_CARGA.concat(["autoridad"]));
   const s = {
     id: gestion ? P.texto(b.id, 40) : "",
-    espacio: P.texto(b.espacio, 40),
+    espacios: P.espaciosPedidos(b),
+    usos: Array.isArray(b.usos) ? b.usos : [],
+    fechas: Array.isArray(b.fechas) ? b.fechas.slice(0, 100) : [],
+    sin_fechas: Array.isArray(b.sin_fechas) ? b.sin_fechas.slice(0, 400) : [],
     fecha_desde: P.texto(b.fecha_desde, 10),
     fecha_hasta: P.texto(b.fecha_hasta || b.fecha_desde, 10),
     dias_semana: Array.isArray(b.dias_semana) ? b.dias_semana.map(String).slice(0, 7) : [],
@@ -92,19 +95,24 @@ routerAdd("POST", "/api/espacios/disponibilidad", (e) => {
     armado_hora_inicio: P.texto(b.armado_hora_inicio, 5),
     armado_hora_fin: P.texto(b.armado_hora_fin, 5),
   };
-  let esp = null;
-  try {
-    esp = e.app.findRecordById("esp_espacios", s.espacio);
-  } catch (_) {
-    esp = null;
+  s.espacio = s.espacios[0] || "";
+  A.ordenarFechas(s);
+  if (!s.espacios.length || s.espacios.length > 20) throw new BadRequestError("Elegí el espacio que necesitan.");
+  for (let i = 0; i < s.espacios.length; i++) {
+    let esp = null;
+    try {
+      esp = e.app.findRecordById("esp_espacios", s.espacios[i]);
+    } catch (_) {
+      esp = null;
+    }
+    if (!esp || !esp.getBool("activo") || (!gestion && !esp.getBool("en_formulario")))
+      throw new BadRequestError("Ese espacio no está disponible para pedidos.");
   }
-  if (!esp || !esp.getBool("activo") || (!gestion && !esp.getBool("en_formulario")))
-    throw new BadRequestError("Ese espacio no está disponible para pedidos.");
   const errores = A.validarHorario(s);
   if (errores.length) throw new BadRequestError(errores.join(" "));
 
   const cfg = P.config(e.app);
-  const disp = P.disponibilidad(e.app, s.espacio, s);
+  const disp = P.disponibilidad(e.app, s);
   const faltan = A.diasEntre(A.hoy(), s.fecha_desde);
   const mensajes = {
     libre: "Ese horario figura libre. Igual queda sujeto a la evaluación del equipo.",
@@ -117,6 +125,7 @@ routerAdd("POST", "/api/espacios/disponibilidad", (e) => {
     dias_faltan: faltan,
     anticipacion_ok: faltan >= cfg.dias_anticipacion,
     dias_anticipacion: cfg.dias_anticipacion,
+    cuales: P.cualesSePisan(s, disp).map((x) => ({ espacio: x.espacio, nombre: x.nombre, estado: x.estado, fechas: x.fechas })),
   };
   if (!gestion) return e.json(200, res);
 
@@ -304,12 +313,12 @@ routerAdd("POST", "/api/espacios/pedidos/{id}/devolucion", (e) => {
   let puede = P.rolTiene(rol, P.ROLES_GESTION);
   if (rol === "responsable") {
     try {
-      puede = e.app.findRecordById("esp_espacios", r.getString("espacio")).getStringSlice("responsables").indexOf(e.auth.id) >= 0;
+      puede = P.espaciosDe(r).some((id) => e.app.findRecordById("esp_espacios", id).getStringSlice("responsables").indexOf(e.auth.id) >= 0);
     } catch (_) {
       puede = false;
     }
   }
-  if (!puede) throw new ForbiddenError("Lo puede anotar el equipo o el responsable de ese espacio.");
+  if (!puede) throw new ForbiddenError("Lo puede anotar el equipo o el responsable de uno de sus espacios.");
   const b = e.requestInfo().body || {};
   const como = P.texto(b.devolucion, 20);
   const detalle = P.texto(b.devolucion_detalle, 1000);

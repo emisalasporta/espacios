@@ -42,9 +42,12 @@ está firmado el comodato, presentado el seguro (o anotado que no corresponde),
 recibida la contraprestación y el espacio volvió en condiciones. Reabrir es
 solo para la dirección.
 
-Un pedido puede ser de un día, de varios corridos (`fecha_desde` a
-`fecha_hasta`) o repetirse cada semana en los días de `dias_semana`. Los plazos
-corren desde que llegó la nota (`recibido_el`).
+Un pedido usa uno o varios espacios de una sede (`espacios`; `espacio` es el
+primero). En `usos` va qué se hace en cada uno y su horario, si es otro. Es de
+una de cuatro formas: un día, varios corridos (`fecha_desde` a `fecha_hasta`),
+días sueltos con su horario (`fechas`) o todas las semanas en los días de
+`dias_semana`. En las corridas y semanales, `sin_fechas` son los días que no
+van. Los plazos corren desde que llegó la nota (`recibido_el`).
 
 Reglas que no se rompen (hay pruebas que las cuidan):
 

@@ -120,33 +120,120 @@ function lunesDe(f) {
 
 /* ───────── Ocupaciones: cada uso concreto de un espacio en un día ───────── */
 
-/** Los días de un pedido: todos los corridos, o solo los de la semana elegidos. */
-function fechasDePedido(p) {
+/** Los días que tocarían sin sacar ninguno: corridos, o los de la semana elegidos. */
+function fechasSinSacar(p) {
   const todas = fechasDelRango(p.fecha_desde, p.fecha_hasta);
   const dias = Array.isArray(p.dias_semana) ? p.dias_semana : [];
   return dias.length ? todas.filter((f) => dias.indexOf(diaSemana(f)) >= 0) : todas;
 }
 
 /**
- * Un pedido ocupa su espacio cada día de fecha_desde a fecha_hasta (o solo
- * los días de la semana elegidos, si se repite), en el mismo horario. Si
- * tiene día de armado, ese día también cuenta.
+ * Los días de un pedido. Hay cuatro formas y una sola a la vez:
+ * un día, varios corridos, todas las semanas, o días sueltos (`fechas`).
+ * En las corridas y semanales se pueden sacar días (`sin_fechas`).
+ */
+function fechasDePedido(p) {
+  if (Array.isArray(p.fechas) && p.fechas.length) return p.fechas.map((x) => x.fecha);
+  const sin = Array.isArray(p.sin_fechas) ? p.sin_fechas : [];
+  return fechasSinSacar(p).filter((f) => sin.indexOf(f) < 0);
+}
+
+/** Los espacios de un pedido (el primero también está en `espacio`). */
+function espaciosDePedido(p) {
+  return Array.isArray(p.espacios) && p.espacios.length ? p.espacios : [p.espacio];
+}
+
+/** El horario de un pedido un día y en un espacio: el del espacio, el del día o el general. */
+function horarioEn(p, fecha, espacio) {
+  const usos = Array.isArray(p.usos) ? p.usos : [];
+  for (let i = 0; i < usos.length; i++)
+    if (usos[i].espacio === espacio && esHora(usos[i].hora_inicio) && esHora(usos[i].hora_fin))
+      return { desde: usos[i].hora_inicio, hasta: usos[i].hora_fin };
+  const fechas = Array.isArray(p.fechas) ? p.fechas : [];
+  for (let i = 0; i < fechas.length; i++)
+    if (fechas[i].fecha === fecha && esHora(fechas[i].hora_inicio) && esHora(fechas[i].hora_fin))
+      return { desde: fechas[i].hora_inicio, hasta: fechas[i].hora_fin };
+  return { desde: p.hora_inicio, hasta: p.hora_fin };
+}
+
+/**
+ * Un pedido ocupa cada uno de sus espacios cada uno de sus días. Si tiene día
+ * de armado, ese día también cuenta, en todos los espacios.
  */
 function ocupacionesDePedido(p) {
   const res = [];
   if (!p || !esHora(p.hora_inicio) || !esHora(p.hora_fin)) return res;
   const dias = fechasDePedido(p);
-  for (let i = 0; i < dias.length; i++) {
-    res.push({ fecha: dias[i], ini: minutos(p.hora_inicio), fin: minutos(p.hora_fin), parte: "evento" });
-  }
-  if (p.armado && esFecha(p.armado_fecha)) {
-    const hi = esHora(p.armado_hora_inicio) ? p.armado_hora_inicio : "08:00";
-    const hf = esHora(p.armado_hora_fin) ? p.armado_hora_fin : "20:00";
-    // El armado se cuenta como otra franja ocupada (puede ser el mismo día del
-    // evento, a otra hora, o días antes).
-    res.push({ fecha: p.armado_fecha, ini: minutos(hi), fin: minutos(hf), parte: "armado" });
+  const espacios = espaciosDePedido(p);
+  for (let e = 0; e < espacios.length; e++) {
+    for (let i = 0; i < dias.length; i++) {
+      const h = horarioEn(p, dias[i], espacios[e]);
+      res.push({ fecha: dias[i], ini: minutos(h.desde), fin: minutos(h.hasta), parte: "evento", espacio: espacios[e] });
+    }
+    if (p.armado && esFecha(p.armado_fecha)) {
+      const hi = esHora(p.armado_hora_inicio) ? p.armado_hora_inicio : "08:00";
+      const hf = esHora(p.armado_hora_fin) ? p.armado_hora_fin : "20:00";
+      // El armado se cuenta como otra franja ocupada (puede ser el mismo día del
+      // evento, a otra hora, o días antes).
+      res.push({ fecha: p.armado_fecha, ini: minutos(hi), fin: minutos(hf), parte: "armado", espacio: espacios[e] });
+    }
   }
   return res;
+}
+
+/** Cuándo empieza y cuándo termina todo: "2026-12-14 18:30". */
+function limitesDePedido(p) {
+  const ocs = ocupacionesDePedido(p).filter((o) => o.parte === "evento");
+  let inicio = "";
+  let fin = "";
+  for (let i = 0; i < ocs.length; i++) {
+    const a = ocs[i].fecha + " " + hhmm(ocs[i].ini);
+    const b = ocs[i].fecha + " " + hhmm(ocs[i].fin);
+    if (!inicio || a < inicio) inicio = a;
+    if (!fin || b > fin) fin = b;
+  }
+  return { inicio: inicio, fin: fin };
+}
+
+/**
+ * Deja las fechas y los espacios de una sola manera (cambia el objeto):
+ * días sueltos en orden y con `fecha_desde`, `fecha_hasta` y el horario
+ * general sacados de ellos; días sacados solo si tocaban.
+ */
+function ordenarFechas(p) {
+  const texto = (v) => String(v === null || v === undefined ? "" : v).trim();
+  let fechas = (Array.isArray(p.fechas) ? p.fechas : [])
+    .filter((x) => x && typeof x === "object")
+    .map((x) => ({ fecha: texto(x.fecha).slice(0, 10), hora_inicio: texto(x.hora_inicio).slice(0, 5), hora_fin: texto(x.hora_fin).slice(0, 5) }))
+    .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0));
+  p.sin_fechas = (Array.isArray(p.sin_fechas) ? p.sin_fechas : []).map(texto).filter(esFecha).sort().filter((f, i, l) => l[i - 1] !== f);
+  if (fechas.length) {
+    p.fecha_desde = fechas[0].fecha;
+    p.fecha_hasta = fechas[fechas.length - 1].fecha;
+    p.hora_inicio = fechas[0].hora_inicio;
+    p.hora_fin = fechas[0].hora_fin;
+    p.dias_semana = [];
+    p.sin_fechas = [];
+    if (fechas.length === 1) fechas = [];
+  } else if (p.sin_fechas.length) {
+    const tocan = fechasSinSacar(p);
+    p.sin_fechas = p.sin_fechas.filter((f) => tocan.indexOf(f) >= 0);
+    const quedan = tocan.filter((f) => p.sin_fechas.indexOf(f) < 0);
+    if (quedan.length && p.sin_fechas.length) {
+      // Sacar la primera o la última es empezar después o terminar antes.
+      if (tocan[0] !== quedan[0]) p.fecha_desde = quedan[0];
+      if (tocan[tocan.length - 1] !== quedan[quedan.length - 1]) p.fecha_hasta = quedan[quedan.length - 1];
+      p.sin_fechas = p.sin_fechas.filter((f) => f > p.fecha_desde && f < p.fecha_hasta);
+      if (p.fecha_desde === p.fecha_hasta) p.dias_semana = [];
+    }
+  }
+  p.fechas = fechas;
+  const espacios = espaciosDePedido(p);
+  p.usos = (espacios.length > 1 && Array.isArray(p.usos) ? p.usos : [])
+    .filter((u, i, l) => u && espacios.indexOf(u.espacio) >= 0 && l.findIndex((x) => x && x.espacio === u.espacio) === i)
+    .map((u) => ({ espacio: u.espacio, que: texto(u.que).replace(/\s+/g, " ").slice(0, 120), hora_inicio: texto(u.hora_inicio).slice(0, 5), hora_fin: texto(u.hora_fin).slice(0, 5) }))
+    .filter((u) => u.que || u.hora_inicio || u.hora_fin);
+  return p;
 }
 
 /** Las veces que una actividad semanal ocurre entre dos fechas. */
@@ -161,7 +248,7 @@ function ocurrenciasDeActividad(a, desde, hasta) {
   const fechas = fechasDelRango(ini, fin);
   for (let i = 0; i < fechas.length; i++) {
     if (dias.indexOf(diaSemana(fechas[i])) >= 0) {
-      res.push({ fecha: fechas[i], ini: minutos(a.hora_inicio), fin: minutos(a.hora_fin), parte: "actividad" });
+      res.push({ fecha: fechas[i], ini: minutos(a.hora_inicio), fin: minutos(a.hora_fin), parte: "actividad", espacio: a.espacio });
     }
   }
   return res;
@@ -186,8 +273,9 @@ function ocurrenciasDeBloqueo(b, desde, hasta) {
   return res;
 }
 
-/** ¿Se pisan dos franjas del mismo día? Tocarse en el borde no es pisarse. */
+/** ¿Se pisan dos franjas del mismo día y el mismo espacio? Tocarse en el borde no es pisarse. */
 function sePisan(a, b) {
+  if (a.espacio && b.espacio && a.espacio !== b.espacio) return false;
   return a.fecha === b.fecha && a.ini < b.fin && b.ini < a.fin;
 }
 
@@ -207,13 +295,31 @@ function validarHorario(p) {
   if (!esFecha(p.fecha_hasta)) errores.push("Falta la fecha de finalización o no es válida.");
   if (esFecha(p.fecha_desde) && esFecha(p.fecha_hasta)) {
     if (p.fecha_hasta < p.fecha_desde) errores.push("La fecha de finalización es anterior a la de inicio.");
-    else if (Array.isArray(p.dias_semana) && p.dias_semana.length) {
+    else if (Array.isArray(p.fechas) && p.fechas.length) {
+      const malas = p.fechas.filter((x) => !esFecha(x.fecha) || !esHora(x.hora_inicio) || !esHora(x.hora_fin));
+      if (malas.length) errores.push("En los días sueltos, cada día lleva su fecha y su horario.");
+      else if (p.fechas.some((x) => minutos(x.hora_fin) <= minutos(x.hora_inicio)))
+        errores.push("En los días sueltos, la hora de finalización tiene que ser posterior a la de inicio.");
+      if (p.fechas.some((x, i) => i > 0 && p.fechas[i - 1].fecha === x.fecha)) errores.push("Hay un día repetido.");
+      if (p.fechas.length > 60) errores.push("Se pueden elegir hasta 60 días sueltos.");
+      else if (diasEntre(p.fecha_desde, p.fecha_hasta) > 366) errores.push("Entre el primer día y el último puede haber hasta un año.");
+    } else if (Array.isArray(p.dias_semana) && p.dias_semana.length) {
       if (p.dias_semana.some((d) => DIAS.indexOf(d) < 0)) errores.push("Los días de la semana no son válidos.");
       else if (p.dias_semana.indexOf(diaSemana(p.fecha_desde)) < 0) errores.push("El primer día tiene que caer en uno de los días de la semana elegidos.");
       else if (p.fecha_hasta === p.fecha_desde) errores.push("Si se repite cada semana, indicá hasta qué día.");
       else if (diasEntre(p.fecha_desde, p.fecha_hasta) > 366) errores.push("Lo que se repite cada semana puede durar hasta un año.");
     } else if (diasEntre(p.fecha_desde, p.fecha_hasta) > 60)
-      errores.push("No se pueden pedir más de 60 días seguidos. Si es algunos días por semana, marcá «Se repite cada semana».");
+      errores.push("No se pueden pedir más de 60 días seguidos. Si es algunos días por semana, elegí «Todas las semanas».");
+    if (!errores.length && !fechasDePedido(p).length) errores.push("Sacaste todos los días: tiene que quedar al menos uno.");
+  }
+  const usos = Array.isArray(p.usos) ? p.usos : [];
+  for (let i = 0; i < usos.length; i++) {
+    const u = usos[i];
+    if (!u.hora_inicio && !u.hora_fin) continue;
+    if (!esHora(u.hora_inicio) || !esHora(u.hora_fin) || minutos(u.hora_fin) <= minutos(u.hora_inicio)) {
+      errores.push("Revisá el horario propio de cada espacio: la hora de finalización tiene que ser posterior a la de inicio.");
+      break;
+    }
   }
   if (!esHora(p.hora_inicio)) errores.push("Falta la hora de inicio.");
   if (!esHora(p.hora_fin)) errores.push("Falta la hora de finalización.");
@@ -240,13 +346,13 @@ function validarHorario(p) {
  *
  *   solicitud  { fecha_desde, fecha_hasta, hora_inicio, hora_fin, armado, armado_* , id? }
  *   ocupado    { pedidos: [...], bloqueos: [...], actividades: [...] }
- *              (solo los del MISMO espacio; los pedidos traen su estado)
+ *              (los pedidos traen su estado). Solo choca lo del mismo espacio.
  *
  * Devuelve:
  *   estado "bloqueada"   → pisa una fecha bloqueada (Poncho, Juegos Evita…)
  *          "condicionada"→ pisa un pedido aprobado o en trámite, o una actividad fija
  *          "libre"
- *   conflictos [{ tipo, id, titulo, estado?, fecha, desde, hasta }]
+ *   conflictos [{ tipo, id, titulo, estado?, espacio, fecha, desde, hasta }]
  *
  * Los pedidos inviables no ocupan nada. El propio pedido (mismo
  * id) no choca consigo mismo.
@@ -255,8 +361,8 @@ function evaluar(solicitud, ocupado) {
   const mias = ocupacionesDePedido(solicitud);
   const conflictos = [];
   const visto = {};
-  const anotar = (tipo, item, oc) => {
-    const clave = tipo + ":" + item.id + ":" + oc.fecha;
+  const anotar = (tipo, item, oc, mia) => {
+    const clave = tipo + ":" + item.id + ":" + oc.fecha + ":" + (mia.espacio || "");
     if (visto[clave]) return;
     visto[clave] = 1;
     conflictos.push({
@@ -264,6 +370,7 @@ function evaluar(solicitud, ocupado) {
       id: item.id,
       titulo: item.titulo || item.nombre || "",
       estado: item.estado || "",
+      espacio: mia.espacio || "",
       fecha: oc.fecha,
       desde: hhmm(oc.ini),
       hasta: hhmm(oc.fin),
@@ -282,7 +389,10 @@ function evaluar(solicitud, ocupado) {
   for (let i = 0; i < bloqueos.length; i++) {
     const ocs = ocurrenciasDeBloqueo(bloqueos[i], desde, hasta);
     for (let j = 0; j < ocs.length; j++) {
-      for (let k = 0; k < mias.length; k++) if (sePisan(ocs[j], mias[k])) anotar("bloqueo", bloqueos[i], ocs[j]);
+      for (let k = 0; k < mias.length; k++) {
+        const ese = !Array.isArray(bloqueos[i].espacios) || !mias[k].espacio || bloqueos[i].espacios.indexOf(mias[k].espacio) >= 0;
+        if (ese && sePisan(ocs[j], mias[k])) anotar("bloqueo", bloqueos[i], ocs[j], mias[k]);
+      }
     }
   }
 
@@ -293,7 +403,7 @@ function evaluar(solicitud, ocupado) {
     if (p.estado === "inviable") continue;
     const ocs = ocupacionesDePedido(p);
     for (let j = 0; j < ocs.length; j++) {
-      for (let k = 0; k < mias.length; k++) if (sePisan(ocs[j], mias[k])) anotar("pedido", p, ocs[j]);
+      for (let k = 0; k < mias.length; k++) if (sePisan(ocs[j], mias[k])) anotar("pedido", p, ocs[j], mias[k]);
     }
   }
 
@@ -301,7 +411,7 @@ function evaluar(solicitud, ocupado) {
   for (let i = 0; i < actividades.length; i++) {
     const ocs = ocurrenciasDeActividad(actividades[i], desde, hasta);
     for (let j = 0; j < ocs.length; j++) {
-      for (let k = 0; k < mias.length; k++) if (sePisan(ocs[j], mias[k])) anotar("actividad", actividades[i], ocs[j]);
+      for (let k = 0; k < mias.length; k++) if (sePisan(ocs[j], mias[k])) anotar("actividad", actividades[i], ocs[j], mias[k]);
     }
   }
 
@@ -343,7 +453,11 @@ module.exports = {
   ahora,
   lunesDe,
   fechasDePedido,
+  espaciosDePedido,
+  horarioEn,
   ocupacionesDePedido,
+  limitesDePedido,
+  ordenarFechas,
   ocurrenciasDeActividad,
   ocurrenciasDeBloqueo,
   sePisan,

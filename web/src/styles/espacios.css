@@ -1193,6 +1193,91 @@ details[open] > summary {
   gap: 6px;
 }
 
+/* ---- Dónde y cuándo ---- */
+.opciones.espacios {
+  margin-top: var(--esp-1);
+}
+.opciones.formas {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 0 14px;
+}
+@media (max-width: 760px) {
+  .opciones.formas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+[data-cuando] > .form-grid,
+[data-cuando] [data-forma="corridos"] {
+  margin-top: var(--esp-3);
+}
+.dia-suelto {
+  position: relative;
+  margin-top: var(--esp-2);
+  padding-right: 40px;
+}
+.dia-suelto .form-grid {
+  margin: 0;
+}
+.dia-suelto [data-quitar-suelto] {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 34px;
+  height: var(--alto-control);
+  padding: 0;
+  justify-content: center;
+  border-color: transparent;
+  color: var(--muted);
+}
+.sacar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+  margin-top: var(--esp-3);
+}
+.sacar select {
+  height: var(--alto-control-sm);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink);
+  padding: 0 8px;
+  font: inherit;
+  font-size: var(--txt-sm);
+}
+.sacados {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sacados button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0 0 0 6px;
+}
+.uso {
+  padding: var(--esp-2) 0;
+  border-top: 1px solid var(--line);
+}
+.uso-cab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2);
+  margin-bottom: 6px;
+}
+.uso .chk {
+  margin: 0;
+}
+.uso .form-grid {
+  margin-top: var(--esp-2);
+}
+
 .renglon-contra {
   display: grid;
   grid-template-columns: 210px 92px minmax(0, 1fr);

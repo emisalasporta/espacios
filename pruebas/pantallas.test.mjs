@@ -123,7 +123,7 @@ test("Ficha del espacio: se carga una actividad fija con sus días", async () =>
 test("Formulario público: una institución pide un espacio y recibe su enlace", async () => {
   const p = await pagina("/pedir/", null, (p) => !p.$("#zonaFormulario").classList.contains("hidden"), "formulario listo");
   const f = p.$("#formPedido");
-  assert.ok(p.$('select[name="espacio"]').textContent.includes("Cancha 1"));
+  assert.ok(p.texto("[data-lista-espacios]").includes("Cancha 1"));
   const dia = dentroDe(40);
   p.completar(f, {
     institucion_nombre: "Club Atlético Las Pirquitas",
@@ -133,7 +133,7 @@ test("Formulario público: una institución pide un espacio y recibe su enlace",
     solicitante_email: "marta@club.test",
     titulo: "Torneo de vóley infantil",
     tipo_evento: "deportivo",
-    espacio: ids.cancha,
+    espacios: [ids.cancha],
     fecha_desde: dia,
     hora_inicio: "17:00",
     hora_fin: "21:00",
@@ -174,11 +174,12 @@ test("Formulario público: se puede pedir algo que se repite cada semana", async
   while (A.diaSemana(ini) !== "mie") ini = A.sumarDias(ini, 1);
   p.completar(f, {
     institucion_nombre: "Liga del Valle", institucion_tipo: "liga_federacion", solicitante_nombre: "Raúl Vera", solicitante_telefono: "3834222333", solicitante_email: "raul@liga.test",
-    titulo: "Partidos nocturnos", tipo_evento: "deportivo", espacio: ids.sum, fecha_desde: ini, hora_inicio: "20:00", asistentes: "40", varios_dias: true, acepta_condiciones: true,
+    titulo: "Partidos nocturnos", tipo_evento: "deportivo", espacios: [ids.sum], fecha_desde: ini, hora_inicio: "20:00", asistentes: "40", forma: "corridos", acepta_condiciones: true,
   });
   assert.equal(f.elements.namedItem("hora_fin").value, "22:00", "sugiere dos horas");
-  p.completar(f, { se_repite: true });
-  assert.ok(!f.elements.namedItem("varios_dias").checked, "una cosa apaga la otra");
+  assert.ok(f.elements.namedItem("fecha_hasta").required, "de corrido pide el último día");
+  p.completar(f, { forma: "semanal" });
+  assert.ok(!f.elements.namedItem("fecha_hasta").required, "una forma reemplaza a la otra");
   assert.ok(f.querySelector('[name="dias_semana"][value="mie"]').checked, "viene marcado el día de la primera fecha");
   p.enviar(f);
   await p.esperar(() => !p.$("#errorPedido").classList.contains("hidden"), 3000, "pide hasta cuándo");
@@ -194,6 +195,86 @@ test("Formulario público: se puede pedir algo que se repite cada semana", async
   // Se borra para no mezclarlo con lo que sigue.
   const l = await srv.api("GET", `/api/collections/esp_pedidos/records?filter=${encodeURIComponent(`codigo='${cod}'`)}`, { token: admin.token });
   await srv.api("DELETE", `/api/collections/esp_pedidos/records/${l.datos.items[0].id}`, { token: admin.token });
+});
+
+test("Varios espacios y días sueltos: se piden, se ven y se editan", async () => {
+  const p = await pagina("/pedir/", null, (p) => !p.$("#zonaFormulario").classList.contains("hidden"), "formulario listo");
+  const f = p.$("#formPedido");
+  let lun = dentroDe(75);
+  while (A.diaSemana(lun) !== "lun") lun = A.sumarDias(lun, 1);
+  const mie = A.sumarDias(lun, 2);
+  assert.ok(p.$("[data-en-cada]").classList.contains("hidden"), "con un espacio no se pregunta de más");
+  p.enviar(f);
+  await p.esperar(() => !p.$("#errorPedido").classList.contains("hidden"), 3000, "falta el espacio");
+  assert.match(p.texto("#errorPedido"), /«Espacios»/);
+  p.completar(f, {
+    institucion_nombre: "Liga del Valle", institucion_tipo: "liga_federacion", solicitante_nombre: "Raúl Vera", solicitante_telefono: "3834222333", solicitante_email: "raul@liga.test",
+    titulo: "Encuentro doble", tipo_evento: "evaluaciones", espacios: [ids.cancha, ids.sum], forma: "sueltos", fecha_desde: mie, hora_inicio: "09:00", asistentes: "40", acepta_condiciones: true,
+  });
+  // El segundo día arranca con el horario del primero.
+  const extra = p.$("[data-suelto]");
+  const hora = extra.querySelector('[name="suelto_desde"]');
+  assert.ok(!p.$("[data-en-cada]").classList.contains("hidden"));
+  p.clic("[data-quitar-suelto]");
+  p.clic("[data-sumar-suelto]");
+  const otro = p.$("[data-suelto]");
+  assert.notEqual(otro, extra);
+  assert.equal(hora.value, "09:00", "el horario del primero pasa a los que no tienen");
+  assert.equal(otro.querySelector('[name="suelto_desde"]').value, "09:00");
+  p.completar(otro, { suelto_fecha: lun, suelto_desde: "10:00", suelto_hasta: "12:00" });
+  const uso = p.$(`[data-uso="${ids.sum}"]`);
+  p.completar(uso, { uso_que: "Charla", uso_otro: true });
+  assert.equal(uso.querySelector('[name="uso_desde"]').value, "09:00");
+  p.completar(uso, { uso_desde: "15:00", uso_hasta: "16:00" });
+  await p.esperar(() => p.$(".disp"), 4000, "aviso de disponibilidad");
+  p.enviar(f);
+  await pausa(300);
+  assert.equal(p.$("#errorPedido").classList.contains("hidden") ? "" : p.texto("#errorPedido"), "");
+  await p.esperar(() => !p.$("#zonaListo").classList.contains("hidden"), 6000, "pedido enviado");
+  const cod = new URL(p.$("#enlace").textContent).searchParams.get("c");
+  sinErrores(p);
+  p.cerrar();
+
+  const s = await pagina(`/seguimiento/?c=${cod}`, null, (p) => p.texto("main").includes("Encuentro doble"));
+  assert.match(s.texto("main"), /el lunes \d\d\/\d\d de 10:00 a 12:00 y el miércoles \d\d\/\d\d de 09:00 a 11:00/);
+  assert.match(s.texto("main"), /Charla, de 15:00 a 16:00/);
+  s.cerrar();
+
+  const l = await srv.api("GET", `/api/collections/esp_pedidos/records?filter=${encodeURIComponent(`codigo='${cod}'`)}`, { token: admin.token });
+  const id = l.datos.items[0].id;
+  assert.deepEqual([l.datos.items[0].espacios.length, l.datos.items[0].fechas.length], [2, 2]);
+
+  // Se edita: de sueltos a corridos, sacando el martes, y en un solo espacio.
+  const q = await pagina(`/pedidos/ficha/?id=${id}`, admin, (p) => p.texto("main").includes("Encuentro doble"));
+  assert.match(q.texto(".ficha-cab"), /Cancha 1 y SUM|SUM y Cancha 1/);
+  assert.match(q.texto("main"), /En cada espacio/);
+  q.clic("[data-editar]");
+  await q.esperar(() => q.modal(), 3000, "ventana de editar");
+  const m = q.modal().querySelector("form");
+  assert.equal(m.querySelector('[name="forma"]:checked').value, "sueltos");
+  assert.equal(m.querySelectorAll("[data-suelto]").length, 1);
+  assert.equal(m.querySelector(`[data-uso="${ids.sum}"] [name="uso_que"]`).value, "Charla");
+  q.completar(m, { forma: "corridos", fecha_desde: lun, fecha_hasta: A.sumarDias(lun, 4) });
+  const sacar = m.querySelector("[data-elegir-sacar]");
+  assert.equal(sacar.options.length, 6, "cinco días para elegir");
+  sacar.value = A.sumarDias(lun, 1);
+  sacar.dispatchEvent(new q.window.Event("change", { bubbles: true }));
+  assert.match(m.querySelector("[data-sacados]").textContent, /Sin el martes/);
+  const sum = m.querySelector(`[name="espacios"][value="${ids.sum}"]`);
+  sum.checked = false;
+  sum.dispatchEvent(new q.window.Event("change", { bubbles: true }));
+  q.enviar(m);
+  await q.esperar(() => /menos el martes/.test(q.texto(".ficha-cab")), 5000, "cambio guardado");
+  const r = (await srv.api("GET", `/api/collections/esp_pedidos/records/${id}`, { token: admin.token })).datos;
+  assert.deepEqual([r.espacios, r.fechas, r.usos, r.sin_fechas], [[ids.cancha], [], [], [A.sumarDias(lun, 1)]]);
+  // Y a todas las semanas sin decir qué días: lo pide.
+  q.clic("[data-editar]");
+  await q.esperar(() => q.modal(), 3000, "ventana de editar otra vez");
+  const m2 = q.modal().querySelector("form");
+  assert.equal(m2.querySelectorAll("[data-sacado]").length, 1, "recuerda el día sacado");
+  sinErrores(q);
+  q.cerrar();
+  await srv.api("DELETE", `/api/collections/esp_pedidos/records/${id}`, { token: admin.token });
 });
 
 test("Seguimiento público: muestra el pedido recibido", async () => {
@@ -419,7 +500,7 @@ test("Cargar un pedido a mano y marcarlo inviable: no se escribe, se llama", asy
     solicitante_telefono: "3834000000",
     titulo: "Acto de fin de año",
     tipo_evento: "escolar",
-    espacio: ids.sum,
+    espacios: [ids.sum],
     fecha_desde: dentroDe(10),
     hora_inicio: "09:00",
     hora_fin: "12:00",
@@ -718,7 +799,7 @@ test("Mesa de entrada: carga pedidos y ve cómo van, sin contraprestaciones ni n
   const n = await pagina("/pedidos/nuevo/", s, (p) => !p.$("#formPedido").classList.contains("hidden"));
   n.completar(n.$("#formPedido"), {
     institucion_nombre: "Club Sur", institucion_tipo: "club", solicitante_nombre: "Leo Paz", solicitante_telefono: "3834555555",
-    titulo: "Encuentro de newcom", tipo_evento: "deportivo", espacio: ids.sum, fecha_desde: dentroDe(45), hora_inicio: "10:00", hora_fin: "13:00", asistentes: "60",
+    titulo: "Encuentro de newcom", tipo_evento: "deportivo", espacios: [ids.sum], fecha_desde: dentroDe(45), hora_inicio: "10:00", hora_fin: "13:00", asistentes: "60",
   });
   n.enviar(n.$("#formPedido"));
   await n.esperar(() => n.redirecciones.some((r) => r.startsWith("/pedidos/ficha/")), 6000, "la mesa cargó el pedido");

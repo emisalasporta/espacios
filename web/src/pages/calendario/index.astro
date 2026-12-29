@@ -36,7 +36,8 @@ import AppLayout from "../../layouts/AppLayout.astro";
   import { pb, type ItemAgenda } from "../../lib/pocketbase";
   import { requiereSesion, vePedidos, esResponsable, usuarioActual, preferencia, guardarPreferencia } from "../../lib/auth";
   import { esc, enlace, fechaLarga, hoyInput, mesDe, mismoMes, nombreMes, sumarMeses, mensajeDeError } from "../../lib/ui";
-  import { listaEspacios, listaSedes, nombreEspacio } from "../../lib/datos";
+  import { listaEspacios, listaSedes, nombreEspacio, nombreEspacios } from "../../lib/datos";
+  import { juntarEspacios } from "../../lib/mensajes";
   import { ESTADOS, codigoCorto, porDecidir } from "../../lib/catalogos";
   import type { EstadoPedido, Espacio } from "../../lib/pocketbase";
 
@@ -79,7 +80,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     const hoy = hoyInput();
     $("titulo-mes").textContent = nombreMes(mes).replace(/^./, (c) => c.toUpperCase());
     const porDia = new Map<string, ItemAgenda[]>();
-    for (const i of visibles()) {
+    for (const { i } of juntarEspacios(visibles())) {
       const l = porDia.get(i.fecha) ?? [];
       l.push(i);
       porDia.set(i.fecha, l);
@@ -107,24 +108,24 @@ import AppLayout from "../../layouts/AppLayout.astro";
   }
 
   function dibujarDetalle() {
-    const lista = visibles()
-      .filter((i) => i.fecha === elegido)
-      .sort((a, b) => a.desde.localeCompare(b.desde) || nombreEspacio(espacios, a.espacio).localeCompare(nombreEspacio(espacios, b.espacio)));
+    const lista = juntarEspacios(visibles().filter((i) => i.fecha === elegido)).sort(
+      (a, b) => a.i.desde.localeCompare(b.i.desde) || nombreEspacio(espacios, a.i.espacio).localeCompare(nombreEspacio(espacios, b.i.espacio)),
+    );
     const titulo = fechaLarga(elegido).replace(/^./, (c) => c.toUpperCase());
     if (!lista.length) {
       detalle.innerHTML = `<div class="section-title" style="margin-top:0">${esc(titulo)}</div><p class="nota" style="margin:0">No hay eventos ese día.</p>`;
       return;
     }
     detalle.innerHTML = `<div class="section-title" style="margin-top:0">${esc(titulo)}</div><div class="filas">${lista
-      .map((i) => {
+      .map(({ i, lugares }) => {
         let lado = "";
         if (i.tipo === "pedido" && i.estado) lado = `<span class="pill ${ESTADOS[i.estado as EstadoPedido]?.tono ?? "neutral"}">${esc(ESTADOS[i.estado as EstadoPedido]?.nombre ?? i.estado)}</span>`;
         else if (i.tipo === "armado") lado = `<span class="pill neutral">Armado</span>`;
         else if (i.tipo === "bloqueo") lado = `<span class="pill bad">No disponible</span>`;
         else lado = `<span class="pill neutral">Actividad fija</span>`;
         const cuerpo = `<span class="txt"><b>${esc(i.tipo === "pedido" || i.tipo === "armado" ? `${i.numero ? codigoCorto(i.numero) + " · " : ""}${i.titulo}` : i.titulo)}</b>
-          <span>${esc(i.desde)} a ${esc(i.hasta)} · ${esc(nombreEspacio(espacios, i.espacio))}${i.detalle ? " · " + esc(i.detalle) : ""}</span></span><span class="lado">${lado}</span>`;
-        const mio = esResponsable() && !!espacios.find((e) => e.id === i.espacio)?.responsables.includes(usuarioActual()!.id);
+          <span>${esc(i.desde)} a ${esc(i.hasta)} · ${esc(nombreEspacios(espacios, { espacio: i.espacio, espacios: lugares }))}${i.que ? " · " + esc(i.que) : ""}${i.detalle ? " · " + esc(i.detalle) : ""}</span></span><span class="lado">${lado}</span>`;
+        const mio = esResponsable() && espacios.some((e) => lugares.includes(e.id) && e.responsables.includes(usuarioActual()!.id));
         const vinculo = (i.tipo === "pedido" || i.tipo === "armado") && (vePedidos() || mio);
         return vinculo ? `<a class="fila" href="${enlace("/pedidos/ficha", { id: i.id })}">${cuerpo}</a>` : `<div class="fila">${cuerpo}</div>`;
       })

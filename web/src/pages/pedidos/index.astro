@@ -19,8 +19,8 @@ import AppLayout from "../../layouts/AppLayout.astro";
   import { requiereSesion, esMesa } from "../../lib/auth";
   import { esc, enlace, hoyInput, mensajeDeError } from "../../lib/ui";
   import { ESTADOS, ORDEN_ESTADOS, codigoCorto, pillEstado } from "../../lib/catalogos";
-  import { listaEspacios, nombreEspacio } from "../../lib/datos";
-  import { cuando } from "../../lib/mensajes";
+  import { listaEspacios, nombreEspacio, nombreEspacios } from "../../lib/datos";
+  import { cuandoCorto } from "../../lib/mensajes";
   import { contraDefinida } from "../../lib/alertas";
 
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -47,7 +47,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     const buscado = buscar.value.trim();
     // Al buscar se mira todo: también lo cerrado y lo que ya pasó.
     if (selPeriodo.value === "futuro" && !buscado) partes.push(pb.filter("(fecha_hasta >= {:hoy} || estado = 'finalizado')", { hoy }));
-    if (selEspacio.value) partes.push(pb.filter("espacio = {:e}", { e: selEspacio.value }));
+    if (selEspacio.value) partes.push(pb.filter("espacios.id ?= {:e}", { e: selEspacio.value }));
     const q = buscado;
     if (q) {
       const n = Number(q.replace(/\D/g, ""));
@@ -107,7 +107,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
           ].filter(Boolean).slice(0, 2).join("");
           return `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}">
             <span class="n">${codigoCorto(p.numero)}</span>
-            <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(p.institucion_nombre)} · ${esc(nombreEspacio(espacios, p.espacio))}</span><span>${esc(cuando(p))}</span></span>
+            <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(p.institucion_nombre)} · ${esc(nombreEspacios(espacios, p))}</span><span>${esc(cuandoCorto(p))}</span></span>
             <span class="lado">${pillEstado(p.estado)}${marcas}</span></a>`;
         })
         .join("");

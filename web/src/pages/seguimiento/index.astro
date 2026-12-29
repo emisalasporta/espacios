@@ -12,7 +12,7 @@ import PublicLayout from "../../layouts/PublicLayout.astro";
 </PublicLayout>
 
 <script>
-  import { pb } from "../../lib/pocketbase";
+  import { pb, type FechaSuelta } from "../../lib/pocketbase";
   import { esc, mensajeDeError, fecha } from "../../lib/ui";
   import { cuando } from "../../lib/mensajes";
 
@@ -26,6 +26,10 @@ import PublicLayout from "../../layouts/PublicLayout.astro";
     fecha_desde: string;
     fecha_hasta: string;
     dias_semana?: string[];
+    fechas?: FechaSuelta[];
+    sin_fechas?: string[];
+    /** Qué se hace en cada espacio y su horario, si usa varios. */
+    detalle?: string[];
     hora_inicio: string;
     hora_fin: string;
     estado: "recibido" | "evaluacion" | "aprobado" | "en_proceso" | "finalizado" | "completado" | "telefono";
@@ -87,6 +91,7 @@ import PublicLayout from "../../layouts/PublicLayout.astro";
         <dl class="dl">
           ${dato("Dónde", esc([s.espacio, s.sede, s.direccion].filter(Boolean).join(" · ")))}
           ${dato("Cuándo", esc(cuando(s)))}
+          ${dato("En cada espacio", (s.detalle ?? []).map((x) => esc(x)).join("<br>"))}
         </dl>
       </div>
       ${contacto ? `<p class="nota" style="text-align:center;margin-top:14px">Consultas: ${contacto}</p>` : ""}`;

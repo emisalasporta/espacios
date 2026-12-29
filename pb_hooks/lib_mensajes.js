@@ -31,19 +31,50 @@ function diasEnPalabras(dias) {
   return l.slice(0, -1).join(", ") + " y " + l[l.length - 1];
 }
 
+/** ["a", "b", "c"] → "a, b y c" */
+function enLista(l) {
+  return l.length < 2 ? l.join("") : l.slice(0, -1).join(", ") + " y " + l[l.length - 1];
+}
+
+/** ", menos el martes 05/01 y el jueves 07/01" */
+function menos(p) {
+  const l = Array.isArray(p.sin_fechas) ? p.sin_fechas : [];
+  return l.length ? ", menos " + enLista(l.map((f) => "el " + dia(f))) : "";
+}
+
+/** Con más de un espacio: qué se hace en cada uno y su horario, si es otro. */
+function detalleEspacios(p, nombres) {
+  const usos = Array.isArray(p.usos) ? p.usos : [];
+  return usos
+    .map((u) => {
+      const partes = [u.que, u.hora_inicio && u.hora_fin ? "de " + u.hora_inicio + " a " + u.hora_fin : ""].filter((x) => x);
+      return partes.length ? (nombres[u.espacio] || "Espacio") + ": " + partes.join(", ") : "";
+    })
+    .filter((x) => x);
+}
+
 function cuando(p) {
+  if (Array.isArray(p.fechas) && p.fechas.length) {
+    const h = (x) => "de " + x.hora_inicio + " a " + x.hora_fin;
+    if (p.fechas.every((x) => h(x) === h(p.fechas[0]))) return "los días " + enLista(p.fechas.map((x) => dia(x.fecha))) + ", " + h(p.fechas[0]);
+    return enLista(p.fechas.map((x) => "el " + dia(x.fecha) + " " + h(x)));
+  }
   if (Array.isArray(p.dias_semana) && p.dias_semana.length) {
     const cuales = p.dias_semana.map((d) => (d === "sab" || d === "dom" ? NOMBRE_DIA[d] + "s" : NOMBRE_DIA[d]));
     const orden = ORDEN_DIA.map((d) => p.dias_semana.indexOf(d)).filter((i) => i >= 0).map((i) => cuales[i]);
     const lista = orden.length < 2 ? orden.join("") : orden.slice(0, -1).join(", ") + " y " + orden[orden.length - 1];
-    return "los " + lista + ", del " + dia(p.fecha_desde) + " al " + dia(p.fecha_hasta) + ", de " + p.hora_inicio + " a " + p.hora_fin;
+    return "los " + lista + ", del " + dia(p.fecha_desde) + " al " + dia(p.fecha_hasta) + menos(p) + ", de " + p.hora_inicio + " a " + p.hora_fin;
   }
   const dias = !p.fecha_hasta || p.fecha_hasta === p.fecha_desde ? "el " + dia(p.fecha_desde) : "del " + dia(p.fecha_desde) + " al " + dia(p.fecha_hasta);
-  return dias + ", de " + p.hora_inicio + " a " + p.hora_fin;
+  return dias + menos(p) + ", de " + p.hora_inicio + " a " + p.hora_fin;
 }
 
 function primerNombre(n) {
   return String(n || "").trim().split(/\s+/)[0] || "";
+}
+
+function enCadaEspacio(d) {
+  return d.detalle && d.detalle.length ? "\n" + d.detalle.map((x) => "- " + x).join("\n") : "";
 }
 
 function lugar(d) {
@@ -59,7 +90,7 @@ function lugar(d) {
 function institucion(p, d) {
   if (p.estado === "inviable") return null;
   const partes = ["Hola " + primerNombre(p.solicitante_nombre) + ":"];
-  const quees = "«" + p.titulo + "», " + lugar(d) + ", " + cuando(p) + ".";
+  const quees = "«" + p.titulo + "», " + lugar(d) + ", " + cuando(p) + "." + enCadaEspacio(d);
   let asunto = "Pedido " + p.codigo + ": " + p.titulo;
 
   if (p.estado === "pendiente") {
@@ -118,11 +149,11 @@ function pedidoNuevo(p, d) {
     asunto: "Evento nuevo " + p.codigo + ": " + p.titulo,
     texto: [
       "Entró un evento nuevo.",
-      p.titulo + "\n" + p.institucion_nombre + "\n" + lugar(d) + ", " + cuando(p) + "\n" + (p.asistentes ? p.asistentes + " personas" : ""),
+      p.titulo + "\n" + p.institucion_nombre + "\n" + lugar(d) + ", " + cuando(p) + "\n" + (p.asistentes ? p.asistentes + " personas" : "") + enCadaEspacio(d),
       (d.se_pisa ? "Se pisa con otra actividad o evento.\n" : "") + "Hay que responder antes del " + dia(p.responder_antes) + ".",
       d.ficha,
     ].join("\n\n"),
   };
 }
 
-module.exports = { dia, diasEnPalabras, cuando, institucion, recordatorio, pedidoNuevo };
+module.exports = { dia, diasEnPalabras, enLista, detalleEspacios, cuando, institucion, recordatorio, pedidoNuevo };

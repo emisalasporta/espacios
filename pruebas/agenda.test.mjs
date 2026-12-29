@@ -146,3 +146,35 @@ test("evento de varios días encuentra choques en cada día, sin repetir", () =>
   const r = A.evaluar(largo, { actividades: [a] });
   assert.deepEqual(r.conflictos.map((c) => c.fecha), ["2027-01-23", "2027-01-25"]);
 });
+
+test("varios espacios: choca solo lo del mismo espacio, y cada uno con su horario", () => {
+  const p = { espacios: ["a", "b"], usos: [{ espacio: "b", hora_inicio: "09:00", hora_fin: "10:00" }], fecha_desde: "2026-12-14", fecha_hasta: "2026-12-14", hora_inicio: "18:00", hora_fin: "20:00" };
+  assert.deepEqual(A.ocupacionesDePedido(p).map((o) => [o.espacio, A.hhmm(o.ini)]), [["a", "18:00"], ["b", "09:00"]]);
+  const otro = (espacio, h) => ({ id: "x", estado: "aprobado", espacio, fecha_desde: "2026-12-14", fecha_hasta: "2026-12-14", hora_inicio: h, hora_fin: "21:00" });
+  assert.equal(A.evaluar(p, { pedidos: [otro("b", "18:00")] }).estado, "libre");
+  assert.equal(A.evaluar(p, { pedidos: [otro("a", "18:00")] }).conflictos[0].espacio, "a");
+  assert.equal(A.evaluar(p, { bloqueos: [{ id: "b1", espacios: ["b"], desde: "2026-12-14", hasta: "2026-12-14" }] }).conflictos.length, 1);
+  assert.deepEqual(A.limitesDePedido(p), { inicio: "2026-12-14 09:00", fin: "2026-12-14 20:00" });
+});
+
+test("días sueltos y días sacados: se ordenan, se validan y ocupan solo lo suyo", () => {
+  const f = (fecha, a = "18:00", b = "20:00") => ({ fecha, hora_inicio: a, hora_fin: b });
+  const p = A.ordenarFechas({ espacio: "a", dias_semana: ["lun"], fechas: [f("2026-12-16", "10:00", "11:00"), f("2026-12-14")] });
+  assert.deepEqual([p.fecha_desde, p.fecha_hasta, p.hora_inicio, p.dias_semana], ["2026-12-14", "2026-12-16", "18:00", []]);
+  assert.deepEqual(A.validarHorario(p), []);
+  assert.deepEqual(A.ocupacionesDePedido(p).map((o) => [o.fecha, A.hhmm(o.ini)]), [["2026-12-14", "18:00"], ["2026-12-16", "10:00"]]);
+  assert.match(A.validarHorario(A.ordenarFechas({ fechas: [f("2026-12-14"), f("2026-12-14")] })).join(), /repetido/);
+  assert.match(A.validarHorario(A.ordenarFechas({ fechas: [f("2026-12-14"), f("2026-12-15", "", "")] })).join(), /su horario/);
+  assert.equal(A.ordenarFechas({ fechas: [f("2026-12-14")] }).fechas.length, 0, "uno solo es un día común");
+
+  const c = { espacio: "a", hora_inicio: "18:00", hora_fin: "20:00", fecha_desde: "2026-12-14", fecha_hasta: "2026-12-18" };
+  const uno = A.ordenarFechas({ ...c, sin_fechas: ["2026-12-15", "2026-12-15", "2027-01-01"] });
+  assert.deepEqual(uno.sin_fechas, ["2026-12-15"]);
+  assert.deepEqual(A.fechasDePedido(uno), ["2026-12-14", "2026-12-16", "2026-12-17", "2026-12-18"]);
+  const punta = A.ordenarFechas({ ...c, sin_fechas: ["2026-12-14", "2026-12-18"] });
+  assert.deepEqual([punta.fecha_desde, punta.fecha_hasta, punta.sin_fechas], ["2026-12-15", "2026-12-17", []]);
+  assert.match(A.validarHorario(A.ordenarFechas({ ...c, fecha_hasta: "2026-12-15", sin_fechas: ["2026-12-14", "2026-12-15"] })).join(), /al menos uno/);
+  const semanal = A.ordenarFechas({ ...c, dias_semana: ["lun"], fecha_hasta: "2027-01-04", sin_fechas: ["2026-12-14"] });
+  assert.equal(semanal.fecha_desde, "2026-12-21");
+  assert.deepEqual(A.validarHorario(semanal), []);
+});

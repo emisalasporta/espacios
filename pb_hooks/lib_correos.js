@@ -69,11 +69,12 @@ function datosDePedido(r) {
 
 /** Lo que rodea al pedido: lugar, enlaces, contacto y si se pisa con algo. */
 function contexto(app, r, cfg) {
-  const l = P.lugarDe(app, r.getString("espacio"));
+  const plano = P.pedidoPlano(r);
+  const l = P.lugarDe(app, plano.espacios);
   const url = base(app);
   let sePisa = false;
   try {
-    sePisa = P.disponibilidad(app, r.getString("espacio"), P.pedidoPlano(r)).conflictos.length > 0;
+    sePisa = P.disponibilidad(app, plano).conflictos.length > 0;
   } catch (_) {
     sePisa = false;
   }
@@ -81,6 +82,7 @@ function contexto(app, r, cfg) {
     organismo: cfg.organismo,
     espacio: l.espacio,
     sede: l.sede,
+    detalle: M.detalleEspacios(plano, l.nombres),
     lugar_convenio: cfg.lugar_convenio,
     seguimiento: `${url}/seguimiento/?c=${r.getString("codigo")}`,
     ficha: `${url}/pedidos/ficha/?id=${r.id}`,

@@ -52,7 +52,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     const filasProx = proximos
       .map((i) => {
         const cuerpo = `<span class="txt"><b>${esc(i.tipo === "bloqueo" ? "No disponible: " + i.titulo : (i.numero ? `${codigoCorto(i.numero)} · ` : "") + (i.tipo === "armado" ? "Armado: " : "") + i.titulo)}</b>
-          <span>${esc(nombreDia(i.fecha))} ${esc(fecha(i.fecha))} · ${esc(i.desde)} a ${esc(i.hasta)}${i.detalle ? " · " + esc(i.detalle) : ""}</span></span>`;
+          <span>${esc(nombreDia(i.fecha))} ${esc(fecha(i.fecha))} · ${esc(i.desde)} a ${esc(i.hasta)}${i.que ? " · " + esc(i.que) : ""}${i.detalle ? " · " + esc(i.detalle) : ""}</span></span>`;
         return (i.tipo === "pedido" || i.tipo === "armado") && veTodo()
           ? `<a class="fila" href="${enlace("/pedidos/ficha", { id: i.id })}">${cuerpo}</a>`
           : `<div class="fila">${cuerpo}</div>`;

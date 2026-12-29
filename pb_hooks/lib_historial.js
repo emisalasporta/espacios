@@ -63,10 +63,25 @@ function nombreDe(app, coleccionId, id) {
   }
 }
 
+/** Las fechas y los usos de un evento, como los lee una persona. */
+function enPalabras(app, nombre, v) {
+  if (!Array.isArray(v)) return v;
+  const M = require(`${__hooks}/lib_mensajes.js`);
+  if (nombre === "fechas") return v.map((x) => `${M.dia(x.fecha)} de ${x.hora_inicio} a ${x.hora_fin}`).join(", ");
+  if (nombre === "sin_fechas") return v.map(M.dia).join(", ");
+  if (nombre === "dias_semana") return M.diasEnPalabras(v);
+  if (nombre === "usos") {
+    const nombres = {};
+    for (let i = 0; i < v.length; i++) nombres[v[i].espacio] = nombreDe(app, "esp_espacios", v[i].espacio);
+    return M.detalleEspacios({ usos: v }, nombres).join("; ");
+  }
+  return v;
+}
+
 function valor(app, r, campo) {
   const n = campo.name;
   const t = campo.type();
-  if (t === "json") return leerJson(r, n);
+  if (t === "json") return enPalabras(app, n, leerJson(r, n));
   if (t === "bool") return r.getBool(n) ? "Sí" : "No";
   if (t === "relation") {
     const ids = r.getStringSlice(n);
@@ -91,6 +106,8 @@ function diferencias(app, r) {
   for (const campo of r.collection().fields) {
     const nombre = campo.name;
     if (OCULTOS[nombre] || campo.hidden) continue;
+    // Es el primero de `espacios`: no se anota dos veces.
+    if (nombre === "espacio" && r.collection().name === "esp_pedidos") continue;
     const a = valor(app, antes, campo);
     const d = valor(app, r, campo);
     if (iguales(a, d)) continue;

@@ -67,7 +67,7 @@ onRecordDeleteRequest((e) => {
 }, "esp_sedes");
 
 onRecordDeleteRequest((e) => {
-  const hay = e.app.findRecordsByFilter("esp_pedidos", "espacio = {:id}", "", 1, 0, { id: e.record.id });
+  const hay = e.app.findRecordsByFilter("esp_pedidos", "espacios.id ?= {:id}", "", 1, 0, { id: e.record.id });
   if (hay.length) throw new BadRequestError("El espacio tiene eventos cargados. Desactivalo en vez de borrarlo.");
   e.next();
 }, "esp_espacios");

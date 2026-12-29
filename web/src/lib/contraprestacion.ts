@@ -6,31 +6,45 @@
 import type { Config, ItemContra, Necesidad, Pedido } from "./pocketbase";
 import { diasDe } from "./alertas";
 import { lugarDePrioridad } from "./catalogos";
+import { horarioEn } from "./mensajes";
 
-/** Horas totales del evento (sin contar el armado). */
-type Fechas = Pick<Pedido, "fecha_desde" | "fecha_hasta" | "hora_inicio" | "hora_fin" | "dias_semana">;
-export function horasDe(p: Fechas): number {
+type Fechas = Pick<Pedido, "fecha_desde" | "fecha_hasta" | "hora_inicio" | "hora_fin" | "dias_semana" | "fechas" | "sin_fechas" | "usos">;
+
+/** Horas que se usa un espacio en todo el evento (sin contar el armado). */
+export function horasDe(p: Fechas, espacio?: string): number {
   const m = (h: string) => {
     const [a, b] = h.split(":").map(Number);
     return a * 60 + b;
   };
-  const porDia = Math.max(0, m(p.hora_fin) - m(p.hora_inicio)) / 60;
-  const dias = diasDe(p).length;
-  return Math.round(porDia * dias * 10) / 10;
+  const minutos = diasDe(p).reduce((t, f) => {
+    const h = horarioEn(p, f, espacio);
+    return t + Math.max(0, m(h.hasta) - m(h.desde));
+  }, 0);
+  return Math.round(minutos / 6) / 10;
 }
 
-export type Referencia = { horas: number; valorHora: number; total: number; porcentaje: number; pedir: number };
+export type LugarConValor = { id: string; nombre: string; valor_hora?: number };
+export type Referencia = {
+  total: number;
+  porcentaje: number;
+  pedir: number;
+  /** La cuenta de cada espacio. */
+  renglones: { nombre: string; horas: number; valorHora: number; total: number }[];
+  /** Los que no tienen valor por hora: no entran en la cuenta. */
+  sinValor: string[];
+};
 
 /** Lo que costaría alquilarlo y qué parte se pide a cambio. null si falta el valor por hora. */
-export function referencia(
-  p: Fechas,
-  valorHora: number | undefined,
-  porcentaje: number,
-): Referencia | null {
-  if (!valorHora) return null;
-  const horas = horasDe(p);
-  const total = Math.round(horas * valorHora);
-  return { horas, valorHora, total, porcentaje, pedir: Math.round((total * porcentaje) / 100) };
+export function referencia(p: Fechas, espacios: LugarConValor[], porcentaje: number): Referencia | null {
+  const renglones = espacios
+    .filter((e) => e.valor_hora)
+    .map((e) => {
+      const horas = horasDe(p, e.id);
+      return { nombre: e.nombre, horas, valorHora: e.valor_hora!, total: Math.round(horas * e.valor_hora!) };
+    });
+  if (!renglones.length) return null;
+  const total = renglones.reduce((t, r) => t + r.total, 0);
+  return { total, porcentaje, pedir: Math.round((total * porcentaje) / 100), renglones, sinValor: espacios.filter((e) => !e.valor_hora).map((e) => e.nombre) };
 }
 
 /** Qué parte se pide según quién es: el porcentaje de su tipo o el general. */

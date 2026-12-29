@@ -44,3 +44,9 @@ puede cambiar nada.
 3. **Mudar**: se copian las tablas `esp_*` a la base mayor con `exportar` (mismos códigos) y las pantallas apuntan ahí.
 
 Cualquiera de los tres se puede hacer sin perder historial.
+
+**Dónde y cuándo de un pedido.** `espacios` trae todos los espacios que usa (de
+una misma sede) y `espacio` el primero. Si `fechas` tiene algo, son días sueltos,
+cada uno con su horario. Si no, van de `fecha_desde` a `fecha_hasta`, solo los
+`dias_semana` si hay, y sin los de `sin_fechas`. En `usos`, un espacio puede tener
+su propio horario.

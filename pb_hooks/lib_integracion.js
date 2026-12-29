@@ -9,8 +9,8 @@
  *    fecha (para ir sincronizando de a poco).
  */
 
-const VERSION = "2.3.0";
-const ESQUEMA = 2;
+const VERSION = "2.4.0";
+const ESQUEMA = 3;
 
 const TABLAS = [
   { nombre: "usuarios", que: "Personas que usan la plataforma (sin contraseñas)." },

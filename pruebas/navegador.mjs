@@ -151,7 +151,9 @@ export async function abrir(url, ruta, sesion, { memoria } = {}) {
       const els = [...form.querySelectorAll(`[name="${k}"]`)];
       if (!els.length) throw new Error("No hay campo " + k);
       for (const el of els) {
-        if (el.type === "checkbox") el.checked = Array.isArray(v) ? v.includes(el.value) : !!v;
+        if (el.type === "radio" && el.value !== v) continue;
+        if (el.type === "radio") el.checked = true;
+        else if (el.type === "checkbox") el.checked = Array.isArray(v) ? v.includes(el.value) : !!v;
         else el.value = v;
         el.dispatchEvent(new w.Event("input", { bubbles: true }));
         el.dispatchEvent(new w.Event("change", { bubbles: true }));

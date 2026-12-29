@@ -12,6 +12,7 @@
 
 const A = require(`${__hooks}/lib_agenda.js`);
 const L = require(`${__hooks}/lib_listas.js`);
+const M = require(`${__hooks}/lib_mensajes.js`);
 
 const ROLES_GESTION = ["admin", "director", "equipo"];
 /** Quiénes cargan pedidos que llegan por nota, teléfono o en persona. */
@@ -161,12 +162,28 @@ function listaDe(r, campo) {
   }
 }
 
+/** Un campo de lista de objetos. */
+function objetosDe(r, campo) {
+  try {
+    const l = JSON.parse(toString(r.get(campo)) || "[]");
+    return Array.isArray(l) ? l.filter((x) => x && typeof x === "object") : [];
+  } catch (_) {
+    return [];
+  }
+}
+
 function nombreDe(auth) {
   try {
     return auth.collection().name === "usuarios" ? auth.getString("nombre") : "Soporte";
   } catch (_) {
     return "";
   }
+}
+
+/** Los espacios de un pedido guardado. */
+function espaciosDe(r) {
+  const l = r.getStringSlice("espacios");
+  return l.length ? l : [r.getString("espacio")].filter((x) => x);
 }
 
 /** Un registro de pedido como objeto simple, para la agenda. */
@@ -178,9 +195,13 @@ function pedidoPlano(r) {
     estado: r.getString("estado"),
     institucion_nombre: r.getString("institucion_nombre"),
     espacio: r.getString("espacio"),
+    espacios: espaciosDe(r),
+    usos: objetosDe(r, "usos"),
     fecha_desde: r.getString("fecha_desde"),
     fecha_hasta: r.getString("fecha_hasta"),
     dias_semana: listaDe(r, "dias_semana"),
+    fechas: objetosDe(r, "fechas"),
+    sin_fechas: listaDe(r, "sin_fechas"),
     hora_inicio: r.getString("hora_inicio"),
     hora_fin: r.getString("hora_fin"),
     armado: r.getBool("armado"),
@@ -232,7 +253,7 @@ function ocupacionDelEspacio(app, espacioId, desde, hasta) {
   const pedidos = app
     .findRecordsByFilter(
       "esp_pedidos",
-      "espacio = {:e} && fecha_desde <= {:h} && fecha_hasta >= {:d} && estado != 'inviable'",
+      "espacios.id ?= {:e} && fecha_desde <= {:h} && fecha_hasta >= {:d} && estado != 'inviable'",
       "fecha_desde",
       5000,
       0,
@@ -261,9 +282,31 @@ function rangoDe(p) {
   return { desde: desde, hasta: p.fecha_hasta };
 }
 
-function disponibilidad(app, espacioId, p) {
+/** Mira cada espacio del pedido por separado y junta lo que encuentra. */
+function disponibilidad(app, p) {
   const r = rangoDe(p);
-  return A.evaluar(p, ocupacionDelEspacio(app, espacioId, r.desde, r.hasta));
+  const espacios = A.espaciosDePedido(p);
+  const peso = { libre: 0, condicionada: 1, bloqueada: 2 };
+  const res = { estado: "libre", conflictos: [], por_espacio: [] };
+  for (let i = 0; i < espacios.length; i++) {
+    const uno = A.evaluar(Object.assign({}, p, { espacio: espacios[i], espacios: [espacios[i]] }), ocupacionDelEspacio(app, espacios[i], r.desde, r.hasta));
+    if (peso[uno.estado] > peso[res.estado]) res.estado = uno.estado;
+    res.conflictos = res.conflictos.concat(uno.conflictos);
+    if (uno.estado === "libre") continue;
+    const fechas = uno.conflictos.filter((c) => uno.estado !== "bloqueada" || c.tipo === "bloqueo").map((c) => c.fecha);
+    res.por_espacio.push({
+      espacio: espacios[i], nombre: lugarDe(app, espacios[i]).espacio, estado: uno.estado,
+      fechas: fechas.filter((f, k) => fechas.indexOf(f) === k).sort(),
+    });
+  }
+  res.conflictos.sort((a, b) => (a.fecha + a.desde < b.fecha + b.desde ? -1 : a.fecha + a.desde > b.fecha + b.desde ? 1 : 0));
+  return res;
+}
+
+/** ¿Hace falta decir cuál se pisa? Solo si hay más de un espacio o de un día. */
+function cualesSePisan(p, disp) {
+  if (A.espaciosDePedido(p).length < 2 && A.fechasDePedido(p).length < 2) return [];
+  return disp.por_espacio;
 }
 
 /** El número que sigue. Se recuerda el último: borrar un pedido no libera su código. */
@@ -290,6 +333,37 @@ function nuevoCodigo() {
   return c;
 }
 
+/** Los espacios que llegan de una pantalla: la lista nueva o el campo de siempre. */
+function espaciosPedidos(c) {
+  const l = (Array.isArray(c.espacios) ? c.espacios : [c.espacio]).map((x) => texto(x, 40)).filter((x) => x);
+  return l.filter((x, i) => l.indexOf(x) === i);
+}
+
+/** Reglas de los espacios de un pedido. Agrega a `errores` lo que esté mal. */
+function revisarEspacios(app, ids, errores, vale) {
+  if (!ids.length) errores.push("Elegí el espacio que necesitan.");
+  if (ids.length > 20) errores.push("Se pueden elegir hasta 20 espacios.");
+  let sede = "";
+  for (let i = 0; i < ids.length && i < 20; i++) {
+    let e = null;
+    try {
+      e = app.findRecordById("esp_espacios", ids[i]);
+    } catch (_) {
+      e = null;
+    }
+    const mal = vale(e, ids[i]);
+    if (mal) {
+      if (errores.indexOf(mal) < 0) errores.push(mal);
+      continue;
+    }
+    if (sede && e.getString("sede") !== sede) {
+      errores.push("Los espacios de un mismo evento tienen que ser de la misma sede.");
+      return;
+    }
+    sede = e.getString("sede");
+  }
+}
+
 function rolTiene(rol, lista) {
   return lista.indexOf(rol) >= 0;
 }
@@ -314,7 +388,10 @@ function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
     titulo: texto(c.titulo, 150),
     tipo_evento: texto(c.tipo_evento, 40),
     descripcion: texto(c.descripcion, 600),
-    espacio: texto(c.espacio, 40),
+    espacios: espaciosPedidos(c),
+    usos: Array.isArray(c.usos) ? c.usos : [],
+    fechas: Array.isArray(c.fechas) ? c.fechas : [],
+    sin_fechas: Array.isArray(c.sin_fechas) ? c.sin_fechas : [],
     fecha_desde: texto(c.fecha_desde, 10),
     fecha_hasta: texto(c.fecha_hasta || c.fecha_desde, 10),
     dias_semana: diasSemana(c.dias_semana),
@@ -335,6 +412,8 @@ function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
     pedido_por: esEquipo ? texto(c.pedido_por, 120) : "",
     recibido_el: esEquipo ? texto(c.recibido_el, 10) : "",
   };
+  d.espacio = d.espacios[0] || "";
+  A.ordenarFechas(d);
   if (!d.armado) {
     d.armado_fecha = "";
     d.armado_hora_inicio = "";
@@ -391,22 +470,12 @@ function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
     errores.push("La fecha en que llegó la nota no es válida.");
   if (!d.recibido_el) d.recibido_el = hoy;
 
-  let espacio = null;
-  if (!d.espacio) errores.push("Elegí el espacio que necesitan.");
-  else {
-    try {
-      espacio = app.findRecordById("esp_espacios", d.espacio);
-    } catch (_) {
-      espacio = null;
-    }
-    if (!espacio || !espacio.getBool("activo") || (!esEquipo && !espacio.getBool("en_formulario"))) {
-      errores.push("Ese espacio no está disponible para pedidos.");
-      espacio = null;
-    }
-  }
+  revisarEspacios(app, d.espacios, errores, (e) =>
+    !e || !e.getBool("activo") || (!esEquipo && !e.getBool("en_formulario")) ? "Ese espacio no está disponible para pedidos." : ""
+  );
 
   if (errores.length) throw new ErrorDeUso(errores.join(" "));
-  return { datos: d, espacio: espacio };
+  return { datos: d };
 }
 
 /** Deja solo lo que existe en la lista que editó la dirección (o lo que el pedido ya tenía). */
@@ -470,11 +539,12 @@ function crearPedido(app, cuerpo, quien) {
   const cfg = config(app);
   const limpio = limpiarEntrada(app, cuerpo, esEquipo, cfg);
   const d = limpio.datos;
-  const disp = disponibilidad(app, d.espacio, d);
+  const disp = disponibilidad(app, d);
 
   if (!esEquipo && disp.estado === "bloqueada") {
+    const cuales = cualesSePisan(d, disp).filter((x) => x.estado === "bloqueada").map((x) => `${x.nombre}: ${M.enLista(x.fechas.map(M.dia))}.`);
     throw new ErrorDeUso(
-      "Esa fecha está reservada por la Secretaría y no se puede pedir. Elegí otra fecha u otro espacio."
+      ["Esa fecha está reservada por la Secretaría y no se puede pedir. Elegí otra fecha u otro espacio."].concat(cuales).join(" ")
     );
   }
 
@@ -488,7 +558,7 @@ function crearPedido(app, cuerpo, quien) {
     r.set("institucion_nombre", inst.getString("nombre"));
     const campos = [
       "solicitante_nombre", "solicitante_telefono", "solicitante_email", "solicitante_cargo",
-      "titulo", "tipo_evento", "descripcion", "espacio", "fecha_desde", "fecha_hasta", "dias_semana", "recibido_el",
+      "titulo", "tipo_evento", "descripcion", "espacio", "espacios", "usos", "fecha_desde", "fecha_hasta", "dias_semana", "fechas", "sin_fechas", "recibido_el",
       "hora_inicio", "hora_fin", "armado", "armado_fecha", "armado_hora_inicio", "armado_hora_fin",
       "asistentes", "cobra_entrada", "valor_entrada", "riesgo", "requisitos_previos", "acepta_condiciones",
       "necesidades", "necesidades_detalle", "pedido_por",
@@ -524,8 +594,9 @@ function plazoAntes(fechaEvento, dias, hoy) {
 
 /** En qué estado tiene que estar un pedido confirmado según la hora que es. */
 function estadoPorFecha(p, ahora) {
-  if (ahora < p.fecha_desde + " " + p.hora_inicio) return "aprobado";
-  if (ahora < p.fecha_hasta + " " + p.hora_fin) return "en_proceso";
+  const l = A.limitesDePedido(p);
+  if (ahora < l.inicio) return "aprobado";
+  if (ahora < l.fin) return "en_proceso";
   return "finalizado";
 }
 
@@ -607,30 +678,31 @@ function antesDeGuardar(app, r, quien, cuerpo) {
     }
   }
 
-  // 3) Horario y espacio.
-  r.set("dias_semana", diasSemana(listaDe(r, "dias_semana")));
+  // 3) Horario y espacios.
   const p = pedidoPlano(r);
-  const cambioAgenda =
-    listaDe(r, "dias_semana").join() !== listaDe(antes, "dias_semana").join() ||
-    ["espacio", "fecha_desde", "fecha_hasta", "hora_inicio", "hora_fin", "armado", "armado_fecha", "armado_hora_inicio", "armado_hora_fin"]
-      .some((c) => String(r.get(c)) !== String(antes.get(c)));
-  if (!r.getBool("armado")) {
-    r.set("armado_fecha", "");
-    r.set("armado_hora_inicio", "");
-    r.set("armado_hora_fin", "");
-    p.armado_fecha = "";
-  }
+  const previo = pedidoPlano(antes);
+  // `espacio` es siempre el primero de la lista; si cambian solo ese, es el único.
+  if (!tocado("espacios") && tocado("espacio") && p.espacio !== previo.espacio) p.espacios = [p.espacio];
+  p.espacios = p.espacios.filter((x, i, l) => x && l.indexOf(x) === i);
+  p.espacio = p.espacios[0] || "";
+  p.dias_semana = diasSemana(p.dias_semana);
+  A.ordenarFechas(p);
+  if (!p.armado) p.armado_fecha = p.armado_hora_inicio = p.armado_hora_fin = "";
+  for (const c of ["armado_fecha", "armado_hora_inicio", "armado_hora_fin", "espacio", "espacios", "usos", "fecha_desde", "fecha_hasta", "hora_inicio", "hora_fin", "dias_semana", "fechas", "sin_fechas"]) r.set(c, p[c]);
+  // Qué se hace en cada espacio se puede corregir sin que cuente como moverlo.
+  const agendaDe = (x) =>
+    JSON.stringify([
+      x.espacios, x.fecha_desde, x.fecha_hasta, x.hora_inicio, x.hora_fin, x.dias_semana, x.sin_fechas, x.armado, x.armado_fecha, x.armado_hora_inicio, x.armado_hora_fin,
+      x.fechas.map((f) => [f.fecha, f.hora_inicio, f.hora_fin]), x.usos.filter((u) => u.hora_inicio).map((u) => [u.espacio, u.hora_inicio, u.hora_fin]),
+    ]);
+  const cambioAgenda = agendaDe(p) !== agendaDe(previo);
   if (cambioAgenda) {
     const h = A.validarHorario(p);
     for (let i = 0; i < h.length; i++) errores.push(h[i]);
-    if (r.getString("espacio") !== antes.getString("espacio")) {
-      try {
-        const esp = app.findRecordById("esp_espacios", r.getString("espacio"));
-        if (!esp.getBool("activo")) errores.push("Ese espacio está dado de baja.");
-      } catch (_) {
-        errores.push("El espacio elegido no existe.");
-      }
-    }
+    if (p.espacios.join() !== previo.espacios.join())
+      revisarEspacios(app, p.espacios, errores, (e, id) =>
+        !e ? "El espacio elegido no existe." : !e.getBool("activo") && previo.espacios.indexOf(id) < 0 ? "Ese espacio está dado de baja." : ""
+      );
   }
 
   // 4) Excepción en la contraprestación: siempre con motivo y con quién la pidió.
@@ -685,12 +757,13 @@ function antesDeGuardar(app, r, quien, cuerpo) {
   /** Pisar algo confirmado no frena, pero hay que escribir por qué va igual. */
   const revisarChoques = (conMotivo) => {
     if (conMotivo) return;
-    const disp = disponibilidad(app, r.getString("espacio"), Object.assign(pedidoPlano(r), { id: r.id }));
+    const plano = Object.assign(pedidoPlano(r), { id: r.id });
+    const disp = disponibilidad(app, plano);
     const frenan = A.choquesQueFrenan(disp.conflictos);
     if (!frenan.length) return;
     const lista = frenan
       .slice(0, 3)
-      .map((c) => `${c.titulo} (${c.fecha.slice(8, 10)}/${c.fecha.slice(5, 7)} ${c.desde} a ${c.hasta})`)
+      .map((c) => `${c.titulo} (${plano.espacios.length > 1 ? lugarDe(app, c.espacio).espacio + ", " : ""}${c.fecha.slice(8, 10)}/${c.fecha.slice(5, 7)} ${c.desde} a ${c.hasta})`)
       .join("; ");
     errores.push(`Se pisa con: ${lista}. Si igual va, escribí el motivo en «Por qué va igual» (queda en el historial).`);
   };
@@ -835,11 +908,13 @@ function crearTareas(app, r) {
   let n = 0;
   const detalle = texto(r.getString("necesidades_detalle"), 120);
   const lista = nec.slice();
+  const lugares = espaciosDe(r);
   if (lista.indexOf("limpieza") < 0) lista.push("limpieza");
   for (let i = 0; i < lista.length; i++) {
     const t = new Record(col);
     let titulo = `${nombreNecesidad(cfg, lista[i])} (${cod})`;
     if (lista[i] === "otro" && detalle) titulo = `${detalle} (${cod})`;
+    if (lista[i] === "limpieza" && lugares.length > 1) titulo = `${nombreNecesidad(cfg, lista[i])}: ${lugarDe(app, lugares).espacio}`.slice(0, 185) + ` (${cod})`;
     if (ya.indexOf(titulo.slice(0, 200)) >= 0) continue;
     t.set("pedido", r.id);
     t.set("titulo", titulo.slice(0, 200));
@@ -878,14 +953,27 @@ function estadoPublico(r) {
   };
 }
 
-function lugarDe(app, espacioId) {
-  try {
-    const esp = app.findRecordById("esp_espacios", espacioId);
-    const s = app.findRecordById("esp_sedes", esp.getString("sede"));
-    return { espacio: esp.getString("nombre"), sede: s.getString("nombre"), direccion: s.getString("direccion"), sede_id: s.id };
-  } catch (_) {
-    return { espacio: "", sede: "", direccion: "", sede_id: "" };
+/** Uno o varios espacios (de la misma sede), en palabras: "Cancha y Pista". */
+function lugarDe(app, ids) {
+  const res = { espacio: "", sede: "", direccion: "", sede_id: "", nombres: {} };
+  const l = Array.isArray(ids) ? ids : [ids];
+  const nombres = [];
+  for (let i = 0; i < l.length; i++) {
+    try {
+      const esp = app.findRecordById("esp_espacios", l[i]);
+      nombres.push(esp.getString("nombre"));
+      res.nombres[l[i]] = esp.getString("nombre");
+      if (res.sede_id) continue;
+      const s = app.findRecordById("esp_sedes", esp.getString("sede"));
+      res.sede = s.getString("nombre");
+      res.direccion = s.getString("direccion");
+      res.sede_id = s.id;
+    } catch (_) {
+      /* dado de baja: se sigue con los demás */
+    }
   }
+  res.espacio = M.enLista(nombres);
+  return res;
 }
 
 function seguimiento(app, codigo) {
@@ -898,7 +986,8 @@ function seguimiento(app, codigo) {
     return null;
   }
   const cfg = config(app);
-  const l = lugarDe(app, r.getString("espacio"));
+  const plano = pedidoPlano(r);
+  const l = lugarDe(app, plano.espacios);
   const est = estadoPublico(r);
   const e = r.getString("estado");
   const res = {
@@ -912,7 +1001,10 @@ function seguimiento(app, codigo) {
     fecha_hasta: r.getString("fecha_hasta"),
     hora_inicio: r.getString("hora_inicio"),
     hora_fin: r.getString("hora_fin"),
-    dias_semana: listaDe(r, "dias_semana"),
+    dias_semana: plano.dias_semana,
+    fechas: plano.fechas,
+    sin_fechas: plano.sin_fechas,
+    detalle: M.detalleEspacios(plano, l.nombres),
     estado: est.clave,
     estado_texto: est.texto,
     responder_antes: e === "pendiente" || e === "evaluacion" ? r.getString("responder_antes") : "",
@@ -1006,7 +1098,8 @@ function agenda(app, quien, desde, hasta, sedeId, espacioId) {
       // Lo confirmado lo ven todos; lo que falta decidir, solo el equipo.
       const confirmado = CONFIRMADOS.indexOf(p.estado) >= 0;
       if (!confirmado && !veTodo) continue;
-      const ocs = A.ocupacionesDePedido(p);
+      const ocs = A.ocupacionesDePedido(p).filter((o) => o.espacio === esp.id);
+      const uso = p.usos.filter((u) => u.espacio === esp.id && u.que)[0];
       for (let k = 0; k < ocs.length; k++) {
         if (ocs[k].fecha < desde || ocs[k].fecha > hasta) continue;
         items.push({
@@ -1019,6 +1112,7 @@ function agenda(app, quien, desde, hasta, sedeId, espacioId) {
           hasta: A.hhmm(ocs[k].fin),
           titulo: p.titulo,
           detalle: p.institucion_nombre,
+          que: uso ? uso.que : "",
           estado: p.estado,
         });
       }
@@ -1067,6 +1161,10 @@ module.exports = {
   estadoPorFecha,
   itemsLimpios,
   listaDe,
+  objetosDe,
+  espaciosDe,
+  espaciosPedidos,
+  cualesSePisan,
   nombreDe,
   nombreNecesidad,
   lugarDe,
