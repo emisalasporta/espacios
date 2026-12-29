@@ -1223,7 +1223,8 @@ details[open] > summary {
 [data-cuando]:has([value="sueltos"]:checked) > .formas + .form-grid {
   padding-right: 40px;
 }
-.dia-suelto [data-quitar-suelto] {
+.dia-suelto [data-quitar-suelto],
+.dia-suelto [data-quitar-receso] {
   position: absolute;
   right: 0;
   bottom: 0;
@@ -1618,4 +1619,55 @@ details[open] > summary {
   .mes-dia .cal-ev.pedido-evaluacion { background: var(--warn); }
   .mes-dia .cal-ev.armado { background: var(--verde-agua); }
   .mes-dia .cal-ev.bloqueo { background: var(--bad); }
+}
+
+/* ---- Evento o actividad ---- */
+.opciones.dos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 0;
+}
+[data-para] > .opciones.dos {
+  margin-top: var(--esp-2);
+}
+@media (max-width: 760px) {
+  .opciones.dos {
+    grid-template-columns: 1fr;
+  }
+}
+.chk.opcion {
+  align-items: flex-start;
+  padding: 12px 14px;
+}
+.chk.opcion b {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+}
+.chk.opcion small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--txt-sm);
+}
+.horario-dia {
+  display: grid;
+  grid-template-columns: 96px repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--esp-2);
+  margin-top: var(--esp-2);
+}
+.horario-dia > span {
+  margin: 0;
+}
+.modal-body .mas-datos {
+  margin: var(--esp-3) 0;
+}
+.mas-datos .form-grid {
+  margin-top: var(--esp-2);
+}
+.renglon .txt .extra,
+.renglon .txt .receso {
+  display: block;
+  font-size: var(--txt-sm);
 }

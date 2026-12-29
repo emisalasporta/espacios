@@ -61,13 +61,36 @@ function armar(app, desde) {
       }
       for (let k = 0; k < occ.actividades.length; k++) {
         const a = occ.actividades[k];
-        const ocs = A.ocurrenciasDeActividad(a, lunes, domingo);
-        if (!ocs.length) continue;
-        const suspendida = ocs.filter((o) => confirmados.concat(cerrados).some((x) => A.sePisan(o, x))).map((o) => o.fecha);
-        actividades.push({
-          id: a.id, nombre: a.nombre, area: a.area, espacio: esp.getString("nombre"), dias: ocs.map((o) => A.diaSemana(o.fecha)),
-          desde: a.hora_inicio, hasta: a.hora_fin, responsable: a.responsable_nombre, suspendida: suspendida,
-        });
+        const suyas = (x) => A.ocurrenciasDeActividad(x, lunes, domingo).filter((o) => o.espacio === esp.id);
+        const ocs = suyas(a);
+        // Los días que no se hace por receso también se dicen: el lugar está libre.
+        const receso = a.recesos.length ? suyas(Object.assign({}, a, { recesos: [] })).map((o) => o.fecha).filter((f) => A.enReceso(a, f)) : [];
+        if (!ocs.length && !receso.length) continue;
+        // Un renglón por horario: puede ser distinto según el día.
+        const grupos = [];
+        for (let n = 0; n < ocs.length; n++) {
+          const desde = A.hhmm(ocs[n].ini);
+          const hasta = A.hhmm(ocs[n].fin);
+          let g = grupos.filter((x) => x.desde === desde && x.hasta === hasta)[0];
+          if (!g) grupos.push((g = { desde: desde, hasta: hasta, fechas: [], suspendida: [] }));
+          g.fechas.push(ocs[n].fecha);
+          if (confirmados.concat(cerrados).some((x) => A.sePisan(ocs[n], x))) g.suspendida.push(ocs[n].fecha);
+        }
+        if (!grupos.length) grupos.push({ desde: "", hasta: "", fechas: [], suspendida: [] });
+        for (let n = 0; n < grupos.length; n++) {
+          const g = grupos[n];
+          const igual = actividades.filter((x) => x.id === a.id && x.desde === g.desde && x.hasta === g.hasta && x.fechas.join() === g.fechas.join() && x.suspendida.join() === g.suspendida.join())[0];
+          if (igual) {
+            igual.lugares.push(esp.getString("nombre"));
+            igual.espacio = M.enLista(igual.lugares);
+            continue;
+          }
+          actividades.push(Object.assign({
+            id: a.id, pedido: a.pedido, nombre: a.nombre, area: a.area, espacio: esp.getString("nombre"), lugares: [esp.getString("nombre")],
+            fechas: g.fechas, dias: g.fechas.map(A.diaSemana), desde: g.desde, hasta: g.hasta, suspendida: g.suspendida,
+            receso: n === 0 ? receso : [], responsable: a.responsable_nombre,
+          }, datosPara(app, a.id, cfg)));
+        }
       }
     }
     eventos.sort((x, y) => (x.fecha + x.desde < y.fecha + y.desde ? -1 : 1));
@@ -84,6 +107,22 @@ function armar(app, desde) {
   return {
     desde: lunes, hasta: domingo, titulo: `Semana del ${M.dia(lunes)} al ${M.dia(domingo)}`, organismo: cfg.organismo,
     sedes: salida, texto: textoCompleto(lunes, domingo, salida),
+  };
+}
+
+/** Lo que le sirve saber al encargado de la sede. */
+function datosPara(app, id, cfg) {
+  const r = app.findRecordById("esp_actividades", id);
+  const necesitan = P.listaDe(r, "necesidades").map((n) => P.nombreNecesidad(cfg, n));
+  const detalle = r.getString("necesidades_detalle");
+  return {
+    institucion: P.nombreInstitucion(app, r.getString("institucion")),
+    telefono: r.getString("responsable_telefono"),
+    contacto2: [r.getString("contacto2_nombre"), r.getString("contacto2_telefono")].filter((x) => x).join(", "),
+    personas: r.getInt("asistentes"),
+    dirigida: r.getString("dirigida"),
+    necesitan: necesitan.join(", ") + (necesitan.length && detalle ? " (" + detalle + ")" : detalle),
+    observaciones: r.getString("descripcion"),
   };
 }
 
@@ -104,7 +143,11 @@ function textoActividades(s) {
   const l = [];
   for (let i = 0; i < s.actividades.length; i++) {
     const a = s.actividades[i];
-    let t = `- ${a.nombre}: ${M.diasEnPalabras(a.dias)}, ${a.desde} a ${a.hasta}, ${a.espacio}${a.responsable ? ` (${a.responsable})` : ""}.`;
+    const quien = [a.institucion, a.responsable].filter((x) => x).join(", ");
+    let t = `- ${a.nombre}: ${a.dias.length ? `${M.diasEnPalabras(a.dias)}, ${a.desde} a ${a.hasta}, ` : ""}${a.espacio}${quien ? ` (${quien})` : ""}.`;
+    if (a.personas) t += ` Van ${a.personas} personas.`;
+    if (a.necesitan) t += ` Necesitan: ${a.necesitan}.`;
+    if (a.receso.length) t += ` No se hace por receso: ${a.receso.map(M.dia).join(", ")}.`;
     if (a.suspendida.length) t += ` Se suspende: ${a.suspendida.map(M.dia).join(", ")}.`;
     l.push(t);
   }

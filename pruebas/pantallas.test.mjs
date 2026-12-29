@@ -106,16 +106,17 @@ test("Espacios: no deja borrar una sede con espacios y lo explica", async () => 
 test("Ficha del espacio: se carga una actividad fija con sus días", async () => {
   const p = await pagina(`/espacios/ficha/?id=${ids.cancha}`, admin, (p) => p.texto("main").includes("Actividades fijas"));
   p.clic(p.boton("Agregar actividad"));
+  await p.esperar(() => p.modal(), 4000, "ventana");
   const m = p.modal();
   const f = m.querySelector("form");
   // Sin días: lo frena la pantalla.
   p.completar(f, { nombre: "Escuela de vóley", hora_inicio: "18:00", hora_fin: "20:00", responsable_nombre: "Profe Ana", responsable_telefono: "383 4123456" });
   p.enviar(f);
   await p.esperar(() => /al menos un día/.test(m.querySelector("[data-error]").textContent), 3000, "falta día");
-  p.completar(f, { dias: ["lun", "mar", "mie", "jue", "vie", "sab", "dom"], area: "escuela_deportiva" });
+  p.completar(f, { dias_semana: ["lun", "mar", "mie", "jue", "vie", "sab", "dom"], area: "escuela_deportiva" });
   p.enviar(f);
   await p.esperar(() => p.texto("main").includes("Escuela de vóley") && !p.modal(), 6000, "actividad guardada");
-  assert.match(p.texto("main"), /18:00 a 20:00/);
+  assert.match(p.texto("main"), /lunes, martes, miércoles, jueves, viernes, sábados y domingos de 18:00 a 20:00/);
   sinErrores(p);
   p.cerrar();
 });
@@ -786,7 +787,7 @@ test("Equipo: puede bajar lo aprobado pero no reabrir ni ver la configuración",
 test("Mesa de entrada: carga pedidos y ve cómo van, sin contraprestaciones ni necesidades", async () => {
   const s = await persona("mesa@prueba.local", "mesa12345678", "Mica Mesa", "mesa");
   const p = await pagina("/", s, (p) => p.texto("#paneles").includes("Últimos eventos"));
-  assert.ok(p.boton("Cargar un evento"));
+  assert.ok(p.boton("Cargar evento o actividad"));
   assert.ok(p.$('.sidebar a[href="/pedidos/"]'));
   for (const r of ["/necesidades/", "/configuracion/", "/historial/"]) assert.ok(!p.$(`.sidebar a[href="${r}"]`), "el menú de la mesa no muestra " + r);
   sinErrores(p);

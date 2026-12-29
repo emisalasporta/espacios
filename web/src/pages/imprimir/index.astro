@@ -23,7 +23,7 @@ import ImprimirLayout from "../../layouts/ImprimirLayout.astro";
   import { pb, type Ayuda, type Config, type Pedido } from "../../lib/pocketbase";
   import { requiereSesion } from "../../lib/auth";
   import { esc, fechaLarga, hoyInput, mensajeDeError } from "../../lib/ui";
-  import { codigoCorto } from "../../lib/catalogos";
+  import { codigoCorto, comoSeDice } from "../../lib/catalogos";
   import { configuracion, listaEspacios } from "../../lib/datos";
   import { cuando, detalleEspacios, enLista } from "../../lib/mensajes";
   import { completarComodato } from "../../lib/comodato";
@@ -71,7 +71,7 @@ import ImprimirLayout from "../../layouts/ImprimirLayout.astro";
   async function constancia(cfg: Config) {
     const { p, espacio, sede } = await pedidoYLugar();
     document.title = `Constancia ${codigoCorto(p.numero)}`;
-    if (p.estado !== "completado") throw new Error("La constancia se da cuando el evento está completado.");
+    if (p.estado !== "completado") throw new Error(`La constancia se da cuando ${comoSeDice(p.clase).el} está completad${comoSeDice(p.clase).a}.`);
     hoja.innerHTML = `${membrete(cfg, `Pedido ${codigoCorto(p.numero)}`)}
       <div class="cuerpo" contenteditable="true" spellcheck="false"><h1>CONSTANCIA DE CUMPLIMIENTO</h1>
         <p>La ${esc(cfg.organismo)} deja constancia de que <b>${esc(p.institucion_nombre)}</b> cumplió con todas las obligaciones del comodato por el uso de ${esc(espacio)}${sede ? `, en ${esc(sede)}` : ""}, para «${esc(p.titulo)}», ${esc(cuando(p))}.</p>
@@ -86,7 +86,7 @@ import ImprimirLayout from "../../layouts/ImprimirLayout.astro";
     const qr = await QRCode.toString(url, { type: "svg", margin: 0, color: { dark: "#222a59", light: "#ffffff" } });
     hoja.classList.add("cartel");
     hoja.innerHTML = `${membrete(cfg)}
-      <h1>¿Necesitás un espacio para tu evento?</h1>
+      <h1>¿Necesitás un espacio para un evento o una actividad?</h1>
       <p class="bajada">Pedilo desde el celular. Es la forma más rápida.</p>
       <div class="qr-grande">${qr}</div>
       <p class="link">${esc(url.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</p>

@@ -51,10 +51,13 @@ routerAdd("GET", "/api/espacios/publico", (e) => {
     contacto_telefono: cfg.contacto_telefono,
     contacto_email: cfg.contacto_email,
     condiciones: cfg.condiciones,
+    // Solo se prometen correos si la cuenta está conectada.
+    correo: require(`${__hooks}/lib_correos.js`).activo(e.app),
     necesidades: cfg.necesidades.filter((n) => n.activa !== false).map((n) => ({ clave: n.clave, nombre: n.nombre })),
     listas: {
       tipo_evento: cfg.listas.tipo_evento.filter((x) => x.activa !== false),
       tipo_institucion: cfg.listas.tipo_institucion.filter((x) => x.activa !== false),
+      disciplina: cfg.listas.disciplina.filter((x) => x.activa !== false),
       tipo_espacio: cfg.listas.tipo_espacio,
       caracteristicas: cfg.listas.caracteristicas,
     },
@@ -79,7 +82,11 @@ routerAdd("POST", "/api/espacios/disponibilidad", (e) => {
   const A = require(`${__hooks}/lib_agenda.js`);
   const b = e.requestInfo().body || {};
   const gestion = P.rolTiene(P.rolDe(e.auth), P.ROLES_CARGA.concat(["autoridad"]));
+  const fija = b.clase === "actividad";
   const s = {
+    clase: fija ? "actividad" : "evento",
+    horarios: Array.isArray(b.horarios) ? b.horarios.slice(0, 7) : [],
+    recesos: Array.isArray(b.recesos) ? b.recesos.slice(0, 40) : [],
     id: gestion ? P.texto(b.id, 40) : "",
     espacios: P.espaciosPedidos(b),
     usos: Array.isArray(b.usos) ? b.usos : [],
@@ -141,10 +148,10 @@ routerAdd("POST", "/api/espacios/disponibilidad", (e) => {
     try {
       if (c.tipo === "actividad") {
         const a = e.app.findRecordById("esp_actividades", c.id);
-        x = { responsable_nombre: a.getString("responsable_nombre"), responsable_telefono: a.getString("responsable_telefono"), area: a.getString("area") };
+        x = { pedido: a.getString("pedido"), responsable_nombre: a.getString("responsable_nombre"), responsable_telefono: a.getString("responsable_telefono"), area: a.getString("area") };
       } else if (c.tipo === "pedido") {
         const p = e.app.findRecordById("esp_pedidos", c.id);
-        x = { numero: p.getInt("numero"), institucion: p.getString("institucion_nombre"), recibido: p.getString("recibido_el") };
+        x = { clase: P.claseDe(p), numero: p.getInt("numero"), institucion: p.getString("institucion_nombre"), recibido: p.getString("recibido_el") };
       } else if (c.tipo === "bloqueo") {
         const bl = e.app.findRecordById("esp_bloqueos", c.id);
         x = { motivo: bl.getString("motivo") };
@@ -291,7 +298,7 @@ routerAdd("POST", "/api/espacios/pedidos/{id}/nota", (e) => {
   try {
     H.guardar(e.app, {
       quien: e.auth.id, quien_nombre: P.nombreDe(e.auth), accion: "editar", seccion: "Pedidos", registro: r.id, pedido: r.id,
-      resumen: `Adjuntó la nota al evento ${P.codigoCorto(r.getInt("numero"))}`,
+      resumen: `Adjuntó la nota en ${P.comoSeDice(P.claseDe(r)).el} ${P.codigoCorto(r.getInt("numero"))}`,
     });
   } catch (err) {
     console.log("[historial] no se pudo anotar un adjunto — " + err);
@@ -337,7 +344,7 @@ routerAdd("POST", "/api/espacios/pedidos/{id}/devolucion", (e) => {
   try {
     H.guardar(e.app, {
       quien: e.auth.id, quien_nombre: P.nombreDe(e.auth), accion: "editar", seccion: "Pedidos", registro: r.id, pedido: r.id,
-      resumen: `Anotó cómo quedó el espacio en el evento ${P.codigoCorto(r.getInt("numero"))}: ${como === "bien" ? "bien" : "con daños"}`,
+      resumen: `Anotó cómo quedó el espacio en ${P.comoSeDice(P.claseDe(r)).el} ${P.codigoCorto(r.getInt("numero"))}: ${como === "bien" ? "bien" : "con daños"}`,
     });
   } catch (err) {
     console.log("[historial] no se pudo anotar la devolución — " + err);

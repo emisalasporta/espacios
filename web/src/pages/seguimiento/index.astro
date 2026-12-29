@@ -12,7 +12,7 @@ import PublicLayout from "../../layouts/PublicLayout.astro";
 </PublicLayout>
 
 <script>
-  import { pb, type FechaSuelta } from "../../lib/pocketbase";
+  import { pb, type FechaSuelta, type HorarioDia, type Receso } from "../../lib/pocketbase";
   import { esc, mensajeDeError, fecha } from "../../lib/ui";
   import { cuando } from "../../lib/mensajes";
 
@@ -28,6 +28,8 @@ import PublicLayout from "../../layouts/PublicLayout.astro";
     dias_semana?: string[];
     fechas?: FechaSuelta[];
     sin_fechas?: string[];
+    horarios?: HorarioDia[];
+    recesos?: Receso[];
     /** Qué se hace en cada espacio y su horario, si usa varios. */
     detalle?: string[];
     hora_inicio: string;

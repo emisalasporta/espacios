@@ -135,7 +135,12 @@ function fechasSinSacar(p) {
 function fechasDePedido(p) {
   if (Array.isArray(p.fechas) && p.fechas.length) return p.fechas.map((x) => x.fecha);
   const sin = Array.isArray(p.sin_fechas) ? p.sin_fechas : [];
-  return fechasSinSacar(p).filter((f) => sin.indexOf(f) < 0);
+  return fechasSinSacar(p).filter((f) => sin.indexOf(f) < 0 && !enReceso(p, f));
+}
+
+/** ¿Ese día cae en un receso? (`recesos`: tramos en que una actividad no se hace) */
+function enReceso(p, fecha) {
+  return (Array.isArray(p.recesos) ? p.recesos : []).some((r) => fecha >= r.desde && fecha <= r.hasta);
 }
 
 /** Los espacios de un pedido (el primero también está en `espacio`). */
@@ -143,7 +148,10 @@ function espaciosDePedido(p) {
   return Array.isArray(p.espacios) && p.espacios.length ? p.espacios : [p.espacio];
 }
 
-/** El horario de un pedido un día y en un espacio: el del espacio, el del día o el general. */
+/**
+ * El horario un día y en un espacio: el del espacio, el de esa fecha, el de
+ * ese día de la semana (`horarios`) o el general.
+ */
 function horarioEn(p, fecha, espacio) {
   const usos = Array.isArray(p.usos) ? p.usos : [];
   for (let i = 0; i < usos.length; i++)
@@ -153,6 +161,13 @@ function horarioEn(p, fecha, espacio) {
   for (let i = 0; i < fechas.length; i++)
     if (fechas[i].fecha === fecha && esHora(fechas[i].hora_inicio) && esHora(fechas[i].hora_fin))
       return { desde: fechas[i].hora_inicio, hasta: fechas[i].hora_fin };
+  const horarios = Array.isArray(p.horarios) ? p.horarios : [];
+  if (horarios.length) {
+    const d = diaSemana(fecha);
+    for (let i = 0; i < horarios.length; i++)
+      if (horarios[i].dia === d && esHora(horarios[i].hora_inicio) && esHora(horarios[i].hora_fin))
+        return { desde: horarios[i].hora_inicio, hasta: horarios[i].hora_fin };
+  }
   return { desde: p.hora_inicio, hasta: p.hora_fin };
 }
 
@@ -228,7 +243,41 @@ function ordenarFechas(p) {
     }
   }
   p.fechas = fechas;
+  if (p.clase === "actividad") ajustarBordes(p);
+  return ordenarSemana(p);
+}
+
+/** Una actividad empieza y termina en un día que se hace: «a partir del 1» puede ser el miércoles 3. */
+function ajustarBordes(p) {
+  if (!esFecha(p.fecha_desde) || !esFecha(p.fecha_hasta) || diasEntre(p.fecha_desde, p.fecha_hasta) >= MAX_DIAS) return;
+  const tocan = fechasSinSacar(p);
+  if (!tocan.length) return;
+  p.fecha_desde = tocan[0];
+  p.fecha_hasta = tocan[tocan.length - 1];
+}
+
+const SEMANA = ["lun", "mar", "mie", "jue", "vie", "sab", "dom"];
+
+/**
+ * Lo que comparten un pedido y una actividad fija: qué se hace en cada espacio
+ * (`usos`), los días con otro horario (`horarios`) y los recesos. Deja una
+ * sola manera de escribirlo y saca lo que ya no corresponde.
+ */
+function ordenarSemana(p) {
+  const texto = (v) => String(v === null || v === undefined ? "" : v).trim();
+  const lista = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === "object");
+  const dias = Array.isArray(p.dias_semana) ? p.dias_semana : [];
+  const fija = p.clase === "actividad";
   const espacios = espaciosDePedido(p);
+  p.horarios = (fija ? lista(p.horarios) : [])
+    .map((x) => ({ dia: texto(x.dia), hora_inicio: texto(x.hora_inicio).slice(0, 5), hora_fin: texto(x.hora_fin).slice(0, 5) }))
+    .filter((x, i, l) => dias.indexOf(x.dia) >= 0 && l.findIndex((y) => y.dia === x.dia) === i)
+    .filter((x) => x.hora_inicio !== p.hora_inicio || x.hora_fin !== p.hora_fin)
+    .sort((a, b) => SEMANA.indexOf(a.dia) - SEMANA.indexOf(b.dia));
+  p.recesos = (fija ? lista(p.recesos) : [])
+    .map((x) => ({ desde: texto(x.desde).slice(0, 10), hasta: texto(x.hasta || x.desde).slice(0, 10) }))
+    .filter((x) => x.desde || x.hasta)
+    .sort((a, b) => (a.desde < b.desde ? -1 : a.desde > b.desde ? 1 : 0));
   p.usos = (espacios.length > 1 && Array.isArray(p.usos) ? p.usos : [])
     .filter((u, i, l) => u && espacios.indexOf(u.espacio) >= 0 && l.findIndex((x) => x && x.espacio === u.espacio) === i)
     .map((u) => ({ espacio: u.espacio, que: texto(u.que).replace(/\s+/g, " ").slice(0, 120), hora_inicio: texto(u.hora_inicio).slice(0, 5), hora_fin: texto(u.hora_fin).slice(0, 5) }))
@@ -236,10 +285,11 @@ function ordenarFechas(p) {
   return p;
 }
 
-/** Las veces que una actividad semanal ocurre entre dos fechas. */
+/** Las veces que una actividad semanal ocurre entre dos fechas, en cada uno de sus espacios. */
 function ocurrenciasDeActividad(a, desde, hasta) {
   const res = [];
   if (!a || a.activa === false || !esHora(a.hora_inicio) || !esHora(a.hora_fin)) return res;
+  const espacios = espaciosDePedido(a);
   const dias = Array.isArray(a.dias) ? a.dias : [a.dias];
   let ini = desde;
   let fin = hasta;
@@ -247,8 +297,10 @@ function ocurrenciasDeActividad(a, desde, hasta) {
   if (esFecha(a.hasta) && a.hasta < fin) fin = a.hasta;
   const fechas = fechasDelRango(ini, fin);
   for (let i = 0; i < fechas.length; i++) {
-    if (dias.indexOf(diaSemana(fechas[i])) >= 0) {
-      res.push({ fecha: fechas[i], ini: minutos(a.hora_inicio), fin: minutos(a.hora_fin), parte: "actividad", espacio: a.espacio });
+    if (dias.indexOf(diaSemana(fechas[i])) < 0 || enReceso(a, fechas[i])) continue;
+    for (let e = 0; e < espacios.length; e++) {
+      const h = horarioEn(a, fechas[i], espacios[e]);
+      res.push({ fecha: fechas[i], ini: minutos(h.desde), fin: minutos(h.hasta), parte: "actividad", espacio: espacios[e] });
     }
   }
   return res;
@@ -285,14 +337,39 @@ function hhmm(m) {
   return (h < 10 ? "0" : "") + h + ":" + (mm < 10 ? "0" : "") + mm;
 }
 
+/** El horario propio de cada espacio, si lo tiene. */
+function validarUsos(p, errores) {
+  const usos = Array.isArray(p.usos) ? p.usos : [];
+  for (let i = 0; i < usos.length; i++) {
+    const u = usos[i];
+    if (!u.hora_inicio && !u.hora_fin) continue;
+    if (!esHora(u.hora_inicio) || !esHora(u.hora_fin) || minutos(u.hora_fin) <= minutos(u.hora_inicio)) {
+      errores.push("Revisá el horario propio de cada espacio: la hora de finalización tiene que ser posterior a la de inicio.");
+      break;
+    }
+  }
+}
+
+/** Los días con otro horario y los recesos de una actividad. */
+function validarSemana(p, errores) {
+  if ((p.horarios || []).some((x) => !esHora(x.hora_inicio) || !esHora(x.hora_fin) || minutos(x.hora_fin) <= minutos(x.hora_inicio)))
+    errores.push("Revisá el horario de cada día: la hora de finalización tiene que ser posterior a la de inicio.");
+  if ((p.recesos || []).some((x) => !esFecha(x.desde) || !esFecha(x.hasta) || x.hasta < x.desde))
+    errores.push("Revisá los recesos: cada uno lleva desde y hasta qué día.");
+  if ((p.recesos || []).length > 30) errores.push("Se pueden cargar hasta 30 recesos.");
+}
+
 /**
  * Valida los datos de fecha y hora de un pedido. Devuelve una lista de
  * problemas en castellano (vacía si está todo bien).
  */
 function validarHorario(p) {
   const errores = [];
-  if (!esFecha(p.fecha_desde)) errores.push("Falta la fecha del evento o no es válida.");
-  if (!esFecha(p.fecha_hasta)) errores.push("Falta la fecha de finalización o no es válida.");
+  const fija = p.clase === "actividad";
+  if (!esFecha(p.fecha_desde)) errores.push(fija ? "Falta desde qué día es la actividad." : "Falta la fecha del evento o no es válida.");
+  if (!esFecha(p.fecha_hasta)) errores.push(fija ? "Falta hasta qué día es la actividad." : "Falta la fecha de finalización o no es válida.");
+  if (fija && !(Array.isArray(p.dias_semana) && p.dias_semana.length)) errores.push("Elegí qué días de la semana se hace.");
+  if (fija) validarSemana(p, errores);
   if (esFecha(p.fecha_desde) && esFecha(p.fecha_hasta)) {
     if (p.fecha_hasta < p.fecha_desde) errores.push("La fecha de finalización es anterior a la de inicio.");
     else if (Array.isArray(p.fechas) && p.fechas.length) {
@@ -305,22 +382,16 @@ function validarHorario(p) {
       else if (diasEntre(p.fecha_desde, p.fecha_hasta) > 366) errores.push("Entre el primer día y el último puede haber hasta un año.");
     } else if (Array.isArray(p.dias_semana) && p.dias_semana.length) {
       if (p.dias_semana.some((d) => DIAS.indexOf(d) < 0)) errores.push("Los días de la semana no son válidos.");
+      else if (fija && diasEntre(p.fecha_desde, p.fecha_hasta) > 366) errores.push("Una actividad se pide hasta un año. Después se renueva.");
+      else if (fija && !fechasSinSacar(p).length) errores.push("Entre esas fechas no cae ninguno de los días elegidos.");
       else if (p.dias_semana.indexOf(diaSemana(p.fecha_desde)) < 0) errores.push("El primer día tiene que caer en uno de los días de la semana elegidos.");
-      else if (p.fecha_hasta === p.fecha_desde) errores.push("Si se repite cada semana, indicá hasta qué día.");
+      else if (!fija && p.fecha_hasta === p.fecha_desde) errores.push("Si se repite cada semana, indicá hasta qué día.");
       else if (diasEntre(p.fecha_desde, p.fecha_hasta) > 366) errores.push("Lo que se repite cada semana puede durar hasta un año.");
-    } else if (diasEntre(p.fecha_desde, p.fecha_hasta) > 60)
+    } else if (!fija && diasEntre(p.fecha_desde, p.fecha_hasta) > 60)
       errores.push("No se pueden pedir más de 60 días seguidos. Si es algunos días por semana, elegí «Todas las semanas».");
-    if (!errores.length && !fechasDePedido(p).length) errores.push("Sacaste todos los días: tiene que quedar al menos uno.");
+    if (!errores.length && !fechasDePedido(p).length) errores.push(fija ? "Con esos recesos no queda ningún día." : "Sacaste todos los días: tiene que quedar al menos uno.");
   }
-  const usos = Array.isArray(p.usos) ? p.usos : [];
-  for (let i = 0; i < usos.length; i++) {
-    const u = usos[i];
-    if (!u.hora_inicio && !u.hora_fin) continue;
-    if (!esHora(u.hora_inicio) || !esHora(u.hora_fin) || minutos(u.hora_fin) <= minutos(u.hora_inicio)) {
-      errores.push("Revisá el horario propio de cada espacio: la hora de finalización tiene que ser posterior a la de inicio.");
-      break;
-    }
-  }
+  validarUsos(p, errores);
   if (!esHora(p.hora_inicio)) errores.push("Falta la hora de inicio.");
   if (!esHora(p.hora_fin)) errores.push("Falta la hora de finalización.");
   if (esHora(p.hora_inicio) && esHora(p.hora_fin) && minutos(p.hora_fin) <= minutos(p.hora_inicio)) {
@@ -354,8 +425,8 @@ function validarHorario(p) {
  *          "libre"
  *   conflictos [{ tipo, id, titulo, estado?, espacio, fecha, desde, hasta }]
  *
- * Los pedidos inviables no ocupan nada. El propio pedido (mismo
- * id) no choca consigo mismo.
+ * Los pedidos inviables no ocupan nada. El propio pedido (mismo id) no choca
+ * consigo mismo, ni con la actividad fija que salió de él.
  */
 function evaluar(solicitud, ocupado) {
   const mias = ocupacionesDePedido(solicitud);
@@ -409,6 +480,7 @@ function evaluar(solicitud, ocupado) {
 
   const actividades = (ocupado && ocupado.actividades) || [];
   for (let i = 0; i < actividades.length; i++) {
+    if (solicitud.id && actividades[i].pedido === solicitud.id) continue;
     const ocs = ocurrenciasDeActividad(actividades[i], desde, hasta);
     for (let j = 0; j < ocs.length; j++) {
       for (let k = 0; k < mias.length; k++) if (sePisan(ocs[j], mias[k])) anotar("actividad", actividades[i], ocs[j], mias[k]);
@@ -458,6 +530,10 @@ module.exports = {
   ocupacionesDePedido,
   limitesDePedido,
   ordenarFechas,
+  ordenarSemana,
+  validarUsos,
+  validarSemana,
+  enReceso,
   ocurrenciasDeActividad,
   ocurrenciasDeBloqueo,
   sePisan,

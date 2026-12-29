@@ -123,11 +123,13 @@ import AppLayout from "../../layouts/AppLayout.astro";
         else if (i.tipo === "armado") lado = `<span class="pill neutral">Armado</span>`;
         else if (i.tipo === "bloqueo") lado = `<span class="pill bad">No disponible</span>`;
         else lado = `<span class="pill neutral">Actividad fija</span>`;
+        if (i.clase === "actividad") lado = `<span class="pill neutral">Actividad</span>` + lado;
         const cuerpo = `<span class="txt"><b>${esc(i.tipo === "pedido" || i.tipo === "armado" ? `${i.numero ? codigoCorto(i.numero) + " · " : ""}${i.titulo}` : i.titulo)}</b>
           <span>${esc(i.desde)} a ${esc(i.hasta)} · ${esc(nombreEspacios(espacios, { espacio: i.espacio, espacios: lugares }))}${usos.length ? " · " + esc(lugares.length > 1 ? detalleEspacios({ usos }, (x) => nombreEspacio(espacios, x, false)).join("; ") : usos[0].que) : ""}${i.detalle ? " · " + esc(i.detalle) : ""}</span></span><span class="lado">${lado}</span>`;
         const mio = esResponsable() && espacios.some((e) => lugares.includes(e.id) && e.responsables.includes(usuarioActual()!.id));
-        const vinculo = (i.tipo === "pedido" || i.tipo === "armado") && (vePedidos() || mio);
-        return vinculo ? `<a class="fila" href="${enlace("/pedidos/ficha", { id: i.id })}">${cuerpo}</a>` : `<div class="fila">${cuerpo}</div>`;
+        const pedido = i.tipo === "pedido" || i.tipo === "armado" ? i.id : i.pedido;
+        const vinculo = pedido && (vePedidos() || mio);
+        return vinculo ? `<a class="fila" href="${enlace("/pedidos/ficha", { id: pedido })}">${cuerpo}</a>` : `<div class="fila">${cuerpo}</div>`;
       })
       .join("")}</div>`;
   }

@@ -50,3 +50,10 @@ una misma sede) y `espacio` el primero. Si `fechas` tiene algo, son días suelto
 cada uno con su horario. Si no, van de `fecha_desde` a `fecha_hasta`, solo los
 `dias_semana` si hay, y sin los de `sin_fechas`. En `usos`, un espacio puede tener
 su propio horario.
+
+**Eventos y actividades.** `clase` dice si un pedido es un `evento` o una
+`actividad` de todas las semanas. Al aprobar una actividad, el servidor crea su
+fila en `esp_actividades`, unida por el campo `pedido`: el lugar lo ocupa esa fila
+y no el pedido, para no contarlo dos veces. Las de `esp_actividades` sin `pedido`
+las cargó el equipo ya acordadas. `horarios` trae solo los días con un horario
+distinto del general y `recesos`, los tramos en que no se hace.

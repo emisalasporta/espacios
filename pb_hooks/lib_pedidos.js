@@ -186,10 +186,21 @@ function espaciosDe(r) {
   return l.length ? l : [r.getString("espacio")].filter((x) => x);
 }
 
+/** Qué se pide: un evento o una actividad de todas las semanas. */
+function claseDe(r) {
+  return r.getString("clase") === "actividad" ? "actividad" : "evento";
+}
+
+/** Para nombrarlo en una frase: «el evento», «de la actividad». */
+function comoSeDice(clase) {
+  return clase === "actividad" ? { el: "la actividad", del: "de la actividad", un: "una actividad", o: "a" } : { el: "el evento", del: "del evento", un: "un evento", o: "o" };
+}
+
 /** Un registro de pedido como objeto simple, para la agenda. */
 function pedidoPlano(r) {
   return {
     id: r.id,
+    clase: claseDe(r),
     numero: r.getInt("numero"),
     titulo: r.getString("titulo"),
     estado: r.getString("estado"),
@@ -202,6 +213,8 @@ function pedidoPlano(r) {
     dias_semana: listaDe(r, "dias_semana"),
     fechas: objetosDe(r, "fechas"),
     sin_fechas: listaDe(r, "sin_fechas"),
+    horarios: objetosDe(r, "horarios"),
+    recesos: objetosDe(r, "recesos"),
     hora_inicio: r.getString("hora_inicio"),
     hora_fin: r.getString("hora_fin"),
     armado: r.getBool("armado"),
@@ -218,6 +231,12 @@ function actividadPlana(r) {
     titulo: r.getString("nombre"),
     area: r.getString("area"),
     espacio: r.getString("espacio"),
+    espacios: espaciosDe(r),
+    usos: objetosDe(r, "usos"),
+    horarios: objetosDe(r, "horarios"),
+    recesos: objetosDe(r, "recesos"),
+    pedido: r.getString("pedido"),
+    institucion: r.getString("institucion"),
     dias: r.getStringSlice("dias"),
     hora_inicio: r.getString("hora_inicio"),
     hora_fin: r.getString("hora_fin"),
@@ -248,12 +267,13 @@ function bloqueoPlano(r) {
  * hasta 7 días antes de su fecha.
  */
 function ocupacionDelEspacio(app, espacioId, desde, hasta) {
+  // Una actividad aprobada ya está en Actividades fijas: no se cuenta dos veces.
   const d = A.sumarDias(desde, -8);
   const h = A.sumarDias(hasta, 8);
   const pedidos = app
     .findRecordsByFilter(
       "esp_pedidos",
-      "espacios.id ?= {:e} && fecha_desde <= {:h} && fecha_hasta >= {:d} && estado != 'inviable'",
+      "espacios.id ?= {:e} && fecha_desde <= {:h} && fecha_hasta >= {:d} && estado != 'inviable' && (clase != 'actividad' || estado = 'pendiente' || estado = 'evaluacion')",
       "fecha_desde",
       5000,
       0,
@@ -271,7 +291,7 @@ function ocupacionDelEspacio(app, espacioId, desde, hasta) {
     )
     .map(bloqueoPlano);
   const actividades = app
-    .findRecordsByFilter("esp_actividades", "espacio = {:e} && activa = true", "", 5000, 0, { e: espacioId })
+    .findRecordsByFilter("esp_actividades", "espacios.id ?= {:e} && activa = true", "", 5000, 0, { e: espacioId })
     .map(actividadPlana);
   return { pedidos: pedidos, bloqueos: bloqueos, actividades: actividades };
 }
@@ -357,7 +377,7 @@ function revisarEspacios(app, ids, errores, vale) {
       continue;
     }
     if (sede && e.getString("sede") !== sede) {
-      errores.push("Los espacios de un mismo evento tienen que ser de la misma sede.");
+      errores.push("Los espacios tienen que ser de la misma sede.");
       return;
     }
     sede = e.getString("sede");
@@ -377,7 +397,9 @@ function rolTiene(rol, lista) {
 function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
   const c = cuerpo || {};
   const errores = [];
+  const fija = c.clase === "actividad";
   const d = {
+    clase: fija ? "actividad" : "evento",
     institucion_nombre: texto(c.institucion_nombre, 150),
     institucion_tipo: texto(c.institucion_tipo, 40),
     institucion_id: texto(c.institucion, 40),
@@ -386,18 +408,25 @@ function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
     solicitante_email: texto(c.solicitante_email, 150).toLowerCase(),
     solicitante_cargo: texto(c.solicitante_cargo, 120),
     titulo: texto(c.titulo, 150),
-    tipo_evento: texto(c.tipo_evento, 40),
+    tipo_evento: fija ? "" : texto(c.tipo_evento, 40),
+    area: fija ? texto(c.area, 40) : "",
+    disciplina: fija ? texto(c.disciplina, 40) : "",
+    dirigida: fija ? texto(c.dirigida, 200) : "",
+    contacto2_nombre: fija ? texto(c.contacto2_nombre, 120) : "",
+    contacto2_telefono: fija ? texto(c.contacto2_telefono, 40) : "",
+    horarios: Array.isArray(c.horarios) ? c.horarios : [],
+    recesos: Array.isArray(c.recesos) ? c.recesos : [],
     descripcion: texto(c.descripcion, 600),
     espacios: espaciosPedidos(c),
     usos: Array.isArray(c.usos) ? c.usos : [],
-    fechas: Array.isArray(c.fechas) ? c.fechas : [],
-    sin_fechas: Array.isArray(c.sin_fechas) ? c.sin_fechas : [],
+    fechas: !fija && Array.isArray(c.fechas) ? c.fechas : [],
+    sin_fechas: !fija && Array.isArray(c.sin_fechas) ? c.sin_fechas : [],
     fecha_desde: texto(c.fecha_desde, 10),
-    fecha_hasta: texto(c.fecha_hasta || c.fecha_desde, 10),
+    fecha_hasta: texto(c.fecha_hasta || (fija ? "" : c.fecha_desde), 10),
     dias_semana: diasSemana(c.dias_semana),
     hora_inicio: texto(c.hora_inicio, 5),
     hora_fin: texto(c.hora_fin, 5),
-    armado: c.armado === true || c.armado === "true" || c.armado === "si",
+    armado: !fija && (c.armado === true || c.armado === "true" || c.armado === "si"),
     armado_fecha: texto(c.armado_fecha, 10),
     armado_hora_inicio: texto(c.armado_hora_inicio, 5),
     armado_hora_fin: texto(c.armado_hora_fin, 5),
@@ -405,7 +434,7 @@ function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
     cobra_entrada: siNo(c.cobra_entrada),
     valor_entrada: 0,
     riesgo: siNo(c.riesgo),
-    requisitos_previos: texto(c.requisitos_previos, 500),
+    requisitos_previos: fija ? "" : texto(c.requisitos_previos, 500),
     acepta_condiciones: siNo(c.acepta_condiciones),
     necesidades: [],
     necesidades_detalle: texto(c.necesidades_detalle, 500),
@@ -440,8 +469,10 @@ function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
   if (d.solicitante_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.solicitante_email))
     errores.push("El correo no parece válido.");
   if (!d.acepta_condiciones && !esEquipo) errores.push("Falta aceptar las condiciones de uso.");
-  if (d.titulo.length < 2) errores.push("Falta el nombre del evento.");
-  if (!L.vale(cfg.listas.tipo_evento, d.tipo_evento)) errores.push("Elegí el tipo de actividad.");
+  if (d.titulo.length < 2) errores.push(`Falta el nombre ${comoSeDice(d.clase).del}.`);
+  if (!fija && !L.vale(cfg.listas.tipo_evento, d.tipo_evento)) errores.push("Elegí el tipo de evento.");
+  if (fija && !L.vale(cfg.listas.disciplina, d.disciplina)) errores.push("Elegí la disciplina.");
+  if (d.area && !L.vale(cfg.listas.area, d.area)) errores.push("Elegí el área de la lista.");
 
   const n = Number(c.asistentes);
   if (c.asistentes === undefined || c.asistentes === null || c.asistentes === "") {
@@ -452,17 +483,17 @@ function limpiarEntrada(app, cuerpo, esEquipo, cfg) {
 
   if (d.cobra_entrada && c.valor_entrada !== undefined && c.valor_entrada !== null && c.valor_entrada !== "") {
     const v = Number(c.valor_entrada);
-    if (!isFinite(v) || v < 0 || v > 100000000) errores.push("El valor de la entrada tiene que ser un número.");
+    if (!isFinite(v) || v < 0 || v > 100000000) errores.push(`El valor de la ${fija ? "cuota" : "entrada"} tiene que ser un número.`);
     else d.valor_entrada = v;
   }
 
   d.necesidades = necesidadesValidas(c.necesidades, cfg, []);
 
-  if (siNo(c.se_repite) && !d.dias_semana.length) errores.push("Elegí qué días de la semana se repite.");
+  if (!fija && siNo(c.se_repite) && !d.dias_semana.length) errores.push("Elegí qué días de la semana se repite.");
   const horario = A.validarHorario(d);
   for (let i = 0; i < horario.length; i++) errores.push(horario[i]);
   const hoy = A.hoy();
-  if (A.esFecha(d.fecha_desde) && d.fecha_desde < hoy) errores.push("La fecha del evento ya pasó.");
+  if (A.esFecha(d.fecha_desde) && d.fecha_desde < hoy) errores.push(fija ? "El día en que empieza ya pasó." : "La fecha del evento ya pasó.");
   if (d.armado && A.esFecha(d.armado_fecha) && d.armado_fecha < hoy) errores.push("El día de armado ya pasó.");
 
   if (d.recibido_el && (!A.esFecha(d.recibido_el) || d.recibido_el > hoy || A.diasEntre(d.recibido_el, hoy) > 366))
@@ -557,7 +588,7 @@ function crearPedido(app, cuerpo, quien) {
     r.set("institucion_nombre", inst.getString("nombre"));
     const campos = [
       "solicitante_nombre", "solicitante_telefono", "solicitante_email", "solicitante_cargo",
-      "titulo", "tipo_evento", "descripcion", "espacio", "espacios", "usos", "fecha_desde", "fecha_hasta", "dias_semana", "fechas", "sin_fechas", "recibido_el",
+      "clase", "titulo", "tipo_evento", "area", "disciplina", "dirigida", "contacto2_nombre", "contacto2_telefono", "horarios", "recesos", "descripcion", "espacio", "espacios", "usos", "fecha_desde", "fecha_hasta", "dias_semana", "fechas", "sin_fechas", "recibido_el",
       "hora_inicio", "hora_fin", "armado", "armado_fecha", "armado_hora_inicio", "armado_hora_fin",
       "asistentes", "cobra_entrada", "valor_entrada", "riesgo", "requisitos_previos", "acepta_condiciones",
       "necesidades", "necesidades_detalle", "pedido_por",
@@ -667,7 +698,7 @@ function antesDeGuardar(app, r, quien, cuerpo) {
 
   // 2) Institución: si se cambia, el nombre guardado acompaña.
   if (r.getString("institucion") !== antes.getString("institucion")) {
-    if (!r.getString("institucion")) errores.push("El evento tiene que tener una institución.");
+    if (!r.getString("institucion")) errores.push("Falta la institución que lo pide.");
     else {
       try {
         r.set("institucion_nombre", app.findRecordById("esp_instituciones", r.getString("institucion")).getString("nombre"));
@@ -680,6 +711,16 @@ function antesDeGuardar(app, r, quien, cuerpo) {
   // 3) Horario y espacios.
   const p = pedidoPlano(r);
   const previo = pedidoPlano(antes);
+  if (p.clase !== previo.clase && ["pendiente", "evaluacion"].indexOf(antes.getString("estado")) < 0)
+    errores.push("Si es un evento o una actividad se cambia antes de decidir.");
+  r.set("clase", p.clase);
+  if (p.clase === "actividad") {
+    p.fechas = [];
+    p.sin_fechas = [];
+    p.armado = false;
+    r.set("armado", false);
+    r.set("tipo_evento", "");
+  } else for (const c of ["area", "disciplina", "dirigida", "contacto2_nombre", "contacto2_telefono"]) r.set(c, "");
   // `espacio` es siempre el primero de la lista; si cambian solo ese, es el único.
   if (!tocado("espacios") && tocado("espacio") && p.espacio !== previo.espacio) p.espacios = [p.espacio];
   p.espacios = p.espacios.filter((x, i, l) => x && l.indexOf(x) === i);
@@ -687,11 +728,11 @@ function antesDeGuardar(app, r, quien, cuerpo) {
   p.dias_semana = diasSemana(p.dias_semana);
   A.ordenarFechas(p);
   if (!p.armado) p.armado_fecha = p.armado_hora_inicio = p.armado_hora_fin = "";
-  for (const c of ["armado_fecha", "armado_hora_inicio", "armado_hora_fin", "espacio", "espacios", "usos", "fecha_desde", "fecha_hasta", "hora_inicio", "hora_fin", "dias_semana", "fechas", "sin_fechas"]) r.set(c, p[c]);
+  for (const c of ["armado_fecha", "armado_hora_inicio", "armado_hora_fin", "espacio", "espacios", "usos", "fecha_desde", "fecha_hasta", "hora_inicio", "hora_fin", "dias_semana", "fechas", "sin_fechas", "horarios", "recesos"]) r.set(c, p[c]);
   // Qué se hace en cada espacio se puede corregir sin que cuente como moverlo.
   const agendaDe = (x) =>
     JSON.stringify([
-      x.espacios, x.fecha_desde, x.fecha_hasta, x.hora_inicio, x.hora_fin, x.dias_semana, x.sin_fechas, x.armado, x.armado_fecha, x.armado_hora_inicio, x.armado_hora_fin,
+      x.clase, x.horarios, x.recesos, x.espacios, x.fecha_desde, x.fecha_hasta, x.hora_inicio, x.hora_fin, x.dias_semana, x.sin_fechas, x.armado, x.armado_fecha, x.armado_hora_inicio, x.armado_hora_fin,
       x.fechas.map((f) => [f.fecha, f.hora_inicio, f.hora_fin]), x.usos.filter((u) => u.hora_inicio).map((u) => [u.espacio, u.hora_inicio, u.hora_fin]),
     ]);
   const cambioAgenda = agendaDe(p) !== agendaDe(previo);
@@ -737,7 +778,7 @@ function antesDeGuardar(app, r, quien, cuerpo) {
     errores.push("Primero anotá qué se le pidió a cambio.");
   if (r.getString("devolucion") !== antes.getString("devolucion")) {
     if (r.getString("devolucion")) {
-      if (r.getString("fecha_desde") > hoy) errores.push("El evento todavía no fue: no se puede anotar cómo quedó el espacio.");
+      if (r.getString("fecha_desde") > hoy) errores.push("Todavía no empezó: no se puede anotar cómo quedó el espacio.");
       r.set("devolucion_en", hoy);
       r.set("devolucion_por", quien && rolDe(quien) ? nombreDe(quien) : "");
     } else {
@@ -777,7 +818,7 @@ function antesDeGuardar(app, r, quien, cuerpo) {
     if (posibles.indexOf(a) < 0) {
       errores.push(`No se puede pasar de «${NOMBRE_ESTADO[de] || de}» a «${NOMBRE_ESTADO[a] || a}».`);
     } else if (REABRIR[de] && REABRIR[de].indexOf(a) >= 0 && !rolTiene(rol, ROLES_DIRECCION)) {
-      errores.push("Reabrir un evento que ya estaba cerrado lo puede hacer solo la dirección.");
+      errores.push("Reabrir algo que ya estaba cerrado lo puede hacer solo la dirección.");
     }
 
     if (a === "inviable") {
@@ -908,7 +949,8 @@ function crearTareas(app, r) {
   const detalle = texto(r.getString("necesidades_detalle"), 120);
   const lista = nec.slice();
   const lugares = espaciosDe(r);
-  if (lista.indexOf("limpieza") < 0) lista.push("limpieza");
+  // La limpieza de una actividad de todas las semanas es la de siempre.
+  if (claseDe(r) === "evento" && lista.indexOf("limpieza") < 0) lista.push("limpieza");
   for (let i = 0; i < lista.length; i++) {
     const t = new Record(col);
     let titulo = `${nombreNecesidad(cfg, lista[i])} (${cod})`;
@@ -934,6 +976,7 @@ function crearTareas(app, r) {
  */
 function estadoPublico(r) {
   const e = r.getString("estado");
+  const fija = claseDe(r) === "actividad";
   if (e === "pendiente") return { clave: "recibido", texto: "Lo recibimos." };
   if (e === "evaluacion") return { clave: "evaluacion", texto: "Lo estamos evaluando." };
   if (e === "aprobado") {
@@ -941,8 +984,8 @@ function estadoPublico(r) {
       ? { clave: "aprobado", texto: "Está aprobado y el comodato está firmado." }
       : { clave: "aprobado", texto: "Está aprobado. Falta firmar el comodato." };
   }
-  if (e === "en_proceso") return { clave: "en_proceso", texto: "El evento está en curso." };
-  if (e === "finalizado") return { clave: "finalizado", texto: "El evento ya se hizo." };
+  if (e === "en_proceso") return { clave: "en_proceso", texto: fija ? "La actividad está en curso." : "El evento está en curso." };
+  if (e === "finalizado") return { clave: "finalizado", texto: fija ? "La actividad ya terminó." : "El evento ya se hizo." };
   if (e === "completado") return { clave: "completado", texto: "Todo cumplido. ¡Gracias!" };
   return {
     clave: "telefono",
@@ -991,6 +1034,7 @@ function seguimiento(app, codigo) {
   const e = r.getString("estado");
   const res = {
     codigo: codigoCorto(r.getInt("numero")),
+    clase: plano.clase,
     titulo: r.getString("titulo"),
     institucion: r.getString("institucion_nombre"),
     espacio: l.espacio,
@@ -1003,6 +1047,8 @@ function seguimiento(app, codigo) {
     dias_semana: plano.dias_semana,
     fechas: plano.fechas,
     sin_fechas: plano.sin_fechas,
+    horarios: plano.horarios,
+    recesos: plano.recesos,
     detalle: M.detalleEspacios(plano, l.nombres),
     estado: est.clave,
     estado_texto: est.texto,
@@ -1066,6 +1112,15 @@ function antecedentes(app, q) {
 
 /* ───────── Agenda para el calendario ───────── */
 
+function nombreInstitucion(app, id) {
+  if (!id) return "";
+  try {
+    return app.findRecordById("esp_instituciones", id).getString("nombre");
+  } catch (_) {
+    return "";
+  }
+}
+
 /**
  * Todo lo que pasa entre dos fechas, listo para dibujar: un renglón por cada
  * uso concreto (día y horario). Respeta lo que puede ver cada rol.
@@ -1109,6 +1164,7 @@ function agenda(app, quien, desde, hasta, sedeId, espacioId) {
           fecha: ocs[k].fecha,
           desde: A.hhmm(ocs[k].ini),
           hasta: A.hhmm(ocs[k].fin),
+          clase: p.clase,
           titulo: p.titulo,
           detalle: p.institucion_nombre,
           que: uso ? uso.que : "",
@@ -1128,12 +1184,13 @@ function agenda(app, quien, desde, hasta, sedeId, espacioId) {
     }
     for (let j = 0; j < occ.actividades.length; j++) {
       const a = occ.actividades[j];
-      const ocs = A.ocurrenciasDeActividad(a, desde, hasta);
+      const ocs = A.ocurrenciasDeActividad(a, desde, hasta).filter((o) => o.espacio === esp.id);
+      const uso = a.usos.filter((u) => u.espacio === esp.id && u.que)[0];
       for (let k = 0; k < ocs.length; k++) {
         items.push({
-          tipo: "actividad", id: a.id, espacio: esp.id, fecha: ocs[k].fecha,
+          tipo: "actividad", id: a.id, pedido: a.pedido, que: uso ? uso.que : "", espacio: esp.id, fecha: ocs[k].fecha,
           desde: A.hhmm(ocs[k].ini), hasta: A.hhmm(ocs[k].fin), titulo: a.nombre,
-          detalle: a.responsable_nombre, estado: a.area,
+          detalle: [nombreInstitucion(app, a.institucion), a.responsable_nombre].filter((x) => x).join(" · "), estado: a.area,
         });
       }
     }
@@ -1157,6 +1214,11 @@ module.exports = {
   PASOS,
   CONFIRMADOS,
   codigoCorto,
+  claseDe,
+  comoSeDice,
+  necesidadesValidas,
+  nombreInstitucion,
+  revisarEspacios,
   estadoPorFecha,
   itemsLimpios,
   listaDe,
@@ -1175,6 +1237,7 @@ module.exports = {
   claveDeNombre,
   config,
   pedidoPlano,
+  actividadPlana,
   disponibilidad,
   disponibilidadCruda: ocupacionDelEspacio,
   limpiarEntrada,

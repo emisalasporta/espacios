@@ -4,7 +4,7 @@
  * demás listas se editan en Configuración › Listas; lo que está acá es solo
  * el punto de partida, hasta que llegan las guardadas (ver ponerListas).
  */
-import type { EstadoPedido, Listas, NombreLista, OpcionNecesidad } from "./pocketbase";
+import type { Clase, EstadoPedido, Listas, NombreLista, OpcionNecesidad } from "./pocketbase";
 
 type Tono = "good" | "warn" | "bad" | "info" | "neutral";
 
@@ -12,8 +12,8 @@ export const ESTADOS: Record<EstadoPedido, { nombre: string; tono: Tono; ayuda: 
   pendiente: { nombre: "Pendiente", tono: "warn", ayuda: "Llegó y nadie lo empezó a mirar." },
   evaluacion: { nombre: "En evaluación", tono: "info", ayuda: "Alguien del equipo lo está mirando." },
   aprobado: { nombre: "Aprobado", tono: "good", ayuda: "Confirmado. Está en el calendario de todos." },
-  en_proceso: { nombre: "En proceso", tono: "good", ayuda: "El evento está pasando ahora." },
-  finalizado: { nombre: "Finalizado", tono: "warn", ayuda: "El evento ya fue. Falta cerrar lo que quedó pendiente." },
+  en_proceso: { nombre: "En proceso", tono: "good", ayuda: "Está pasando ahora." },
+  finalizado: { nombre: "Finalizado", tono: "warn", ayuda: "Ya terminó. Falta cerrar lo que quedó pendiente." },
   completado: { nombre: "Completado", tono: "neutral", ayuda: "Cumplieron con todo." },
   inviable: { nombre: "Inviable", tono: "bad", ayuda: "No se hace." },
 };
@@ -109,12 +109,37 @@ export const AREAS: Record<string, string> = {
   otro: "Otro",
 };
 
+export const DISCIPLINAS: Record<string, string> = {
+  futbol: "Fútbol",
+  voley: "Vóley",
+  basquet: "Básquet",
+  handball: "Handball",
+  newcom: "Newcom",
+  hockey: "Hockey",
+  atletismo: "Atletismo",
+  natacion: "Natación",
+  patin: "Patín",
+  gimnasia: "Gimnasia",
+  danza: "Danza",
+  boxeo: "Boxeo",
+  judo: "Judo",
+  tiro: "Tiro",
+  funcional: "Funcional",
+  otra: "Otra",
+};
+
+/** Para nombrar lo que se pide: «el evento», «de la actividad». */
+export function comoSeDice(clase?: Clase): { el: string; del: string; El: string; a: string } {
+  return clase === "actividad" ? { el: "la actividad", del: "de la actividad", El: "Actividad", a: "a" } : { el: "el evento", del: "del evento", El: "Evento", a: "o" };
+}
+
 /** Cada lista editable, con todas sus opciones (también las destildadas, para leer lo ya cargado). */
 const EDITABLES: Record<NombreLista, Record<string, string>> = {
   tipo_evento: TIPOS_EVENTO,
   tipo_institucion: TIPOS_INSTITUCION,
   tipo_espacio: TIPOS_ESPACIO,
   caracteristicas: CARACTERISTICAS,
+  disciplina: DISCIPLINAS,
   area: AREAS,
   prioridad: PRIORIDADES,
 };

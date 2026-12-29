@@ -1,8 +1,9 @@
 ---
 /**
  * Cargar un pedido que llegó por otro lado (llamada, nota, una autoridad).
- * Es el mismo formulario que el público, con dos agregados: elegir una
- * institución ya cargada y anotar quién lo pidió.
+ * Es el mismo formulario que el público, con tres agregados: elegir una
+ * institución ya cargada, anotar quién lo pidió y cargar una actividad ya
+ * acordada, que va directo a Actividades fijas.
  */
 import AppLayout from "../../../layouts/AppLayout.astro";
 ---
@@ -21,9 +22,10 @@ import AppLayout from "../../../layouts/AppLayout.astro";
 
 <script>
   import { pb, type Antecedentes, type Institucion } from "../../../lib/pocketbase";
-  import { requiereSesion, puedeCargar, veTodo } from "../../../lib/auth";
+  import { requiereSesion, puedeCargar, puedeGestionar, veTodo } from "../../../lib/auth";
   import { aviso, esc, enlace, fecha, hoyInput, mensajeDeError, campoInvalido } from "../../../lib/ui";
-  import { htmlFormulario, activarFormulario, cuerpoDelFormulario } from "../../../lib/formularioPedido";
+  import { htmlFormulario, activarFormulario, cuerpoDeActividad, cuerpoDelFormulario, type DatosFormulario } from "../../../lib/formularioPedido";
+  import { casoDe } from "../../../lib/clase";
   import { configuracion, listaEspacios, listaSedes } from "../../../lib/datos";
 
   const form = document.getElementById("formPedido") as HTMLFormElement;
@@ -35,20 +37,26 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       document.getElementById("cargando")!.textContent = "Tu usuario no puede cargar eventos.";
       return;
     }
-    const [cfg, sedes, espacios, instituciones] = await Promise.all([
+    const [cfg, sedes, espacios, instituciones, sis] = await Promise.all([
       configuracion(),
       listaSedes(),
       listaEspacios(),
       pb.collection("esp_instituciones").getFullList<Institucion>({ sort: "nombre", fields: "id,nombre,tipo" }),
+      pb.send<{ correo: boolean }>("/api/espacios/sistema", { method: "GET" }),
     ]);
+    const q = new URLSearchParams(location.search);
     const activos = espacios.filter((e) => e.activo && sedes.some((s) => s.id === e.sede && s.activa));
-    const datos = {
+    const datos: DatosFormulario = {
       hoy: hoyInput(),
       dias_anticipacion: cfg.dias_anticipacion,
       sedes: sedes.filter((s) => s.activa && activos.some((e) => e.sede === s.id)),
       espacios: activos.map((e) => ({ id: e.id, nombre: e.nombre, sede: e.sede, tipo: e.tipo, capacidad: e.capacidad, caracteristicas: e.caracteristicas })),
       necesidades: cfg.necesidades,
       instituciones,
+      correo: sis.correo,
+      directa: puedeGestionar(),
+      clase: q.get("clase") === "actividad" ? "actividad" : "evento",
+      destino: q.get("destino") === "directa" ? "directa" : "evaluar",
     };
     document.getElementById("cargando")!.classList.add("hidden");
     if (!datos.espacios.length) {
@@ -58,8 +66,34 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     }
     document.getElementById("campos")!.innerHTML = htmlFormulario(datos, "equipo");
     activarFormulario(form, datos, "equipo");
+    titular();
+    form.addEventListener("change", (ev) => {
+      if (["clase", "destino"].includes((ev.target as HTMLInputElement).name)) titular();
+    });
     form.classList.remove("hidden");
     if (veTodo()) vigilarDeudas();
+  }
+
+  const textoBoton = () => (casoDe(form).fija ? "Guardar la actividad" : "Guardar el evento");
+  function titular() {
+    const { fija } = casoDe(form);
+    const t = document.querySelector(".topbar h1");
+    if (t) t.textContent = fija ? "Cargar una actividad" : "Cargar un evento";
+    boton.textContent = textoBoton();
+  }
+
+  /** Una actividad ya acordada va directo; si la institución es nueva, se da de alta. */
+  async function guardarActividad() {
+    const v = (n: string) => (form.elements.namedItem(n) as HTMLInputElement).value.trim();
+    let institucion = v("institucion");
+    if (!institucion && v("institucion_nombre"))
+      institucion = (await pb.collection("esp_instituciones").create<Institucion>({
+        nombre: v("institucion_nombre"), tipo: v("institucion_tipo"), contacto_nombre: v("solicitante_nombre"), telefono: v("solicitante_telefono"), email: v("solicitante_email"),
+      })).id;
+    // Si lo que sigue falla, al reintentar no se da de alta otra vez.
+    (form.elements.namedItem("institucion") as HTMLInputElement).value = institucion;
+    await pb.collection("esp_actividades").create(cuerpoDeActividad(form, institucion));
+    location.href = enlace("/actividades", { nueva: "1" });
   }
 
   /** Si quien pide quedó debiendo algo, se avisa mientras se carga. */
@@ -98,6 +132,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     boton.disabled = true;
     boton.textContent = "Guardando…";
     try {
+      if (casoDe(form).directa) return await guardarActividad();
       const r = await pb.send<{ id: string }>("/api/espacios/pedidos", { method: "POST", body: cuerpoDelFormulario(form) });
       const archivos = [...((form.elements.namedItem("nota") as HTMLInputElement)?.files ?? [])];
       if (archivos.length) {
@@ -107,7 +142,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
           await pb.send(`/api/espacios/pedidos/${r.id}/nota`, { method: "POST", body: fd, requestKey: null });
         } catch (er) {
           // El pedido ya quedó guardado: la nota se puede sumar desde la ficha.
-          aviso("El evento se guardó, pero la nota no se pudo subir. Sumala desde la ficha.", "error");
+          aviso("Se guardó, pero la nota no se pudo subir. Sumala desde la ficha.", "error");
           await new Promise((ok) => setTimeout(ok, 2500));
         }
       }
@@ -117,7 +152,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       caja.classList.remove("hidden");
       caja.scrollIntoView({ block: "center" });
       boton.disabled = false;
-      boton.textContent = "Guardar el evento";
+      boton.textContent = textoBoton();
     }
   });
 

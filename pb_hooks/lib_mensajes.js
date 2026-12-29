@@ -42,6 +42,24 @@ function menos(p) {
   return l.length ? ", menos " + enLista(l.map((f) => "el " + dia(f))) : "";
 }
 
+/** ", con receso del lunes 12/07 al viernes 23/07" */
+function receso(p) {
+  const l = Array.isArray(p.recesos) ? p.recesos : [];
+  return l.length ? ", con receso " + enLista(l.map((r) => (r.desde === r.hasta ? "el " + dia(r.desde) : "del " + dia(r.desde) + " al " + dia(r.hasta)))) : "";
+}
+
+/** Los días que comparten horario, juntos: [{ dias, desde, hasta }]. */
+function porHorario(dias, inicio, fin, horarios) {
+  const grupos = [];
+  ORDEN_DIA.filter((d) => dias.indexOf(d) >= 0).forEach((d) => {
+    const h = (horarios || []).filter((x) => x.dia === d)[0] || { hora_inicio: inicio, hora_fin: fin };
+    const g = grupos.filter((x) => x.desde === h.hora_inicio && x.hasta === h.hora_fin)[0];
+    if (g) g.dias.push(d);
+    else grupos.push({ dias: [d], desde: h.hora_inicio, hasta: h.hora_fin });
+  });
+  return grupos;
+}
+
 /** Con más de un espacio: qué se hace en cada uno y su horario, si es otro. */
 function detalleEspacios(p, nombres) {
   const usos = Array.isArray(p.usos) ? p.usos : [];
@@ -60,10 +78,12 @@ function cuando(p) {
     return enLista(p.fechas.map((x) => "el " + dia(x.fecha) + " " + h(x)));
   }
   if (Array.isArray(p.dias_semana) && p.dias_semana.length) {
-    const cuales = p.dias_semana.map((d) => (d === "sab" || d === "dom" ? NOMBRE_DIA[d] + "s" : NOMBRE_DIA[d]));
-    const orden = ORDEN_DIA.map((d) => p.dias_semana.indexOf(d)).filter((i) => i >= 0).map((i) => cuales[i]);
-    const lista = orden.length < 2 ? orden.join("") : orden.slice(0, -1).join(", ") + " y " + orden[orden.length - 1];
-    return "los " + lista + ", del " + dia(p.fecha_desde) + " al " + dia(p.fecha_hasta) + menos(p) + ", de " + p.hora_inicio + " a " + p.hora_fin;
+    const los = (dias) => "los " + enLista(ORDEN_DIA.filter((d) => dias.indexOf(d) >= 0).map((d) => (d === "sab" || d === "dom" ? NOMBRE_DIA[d] + "s" : NOMBRE_DIA[d])));
+    const tramo = "del " + dia(p.fecha_desde) + " al " + dia(p.fecha_hasta) + menos(p) + receso(p);
+    // Con horario distinto según el día, cada grupo de días lleva el suyo.
+    const grupos = porHorario(p.dias_semana, p.hora_inicio, p.hora_fin, p.horarios);
+    if (grupos.length > 1) return enLista(grupos.map((g) => los(g.dias) + " de " + g.desde + " a " + g.hasta)) + ", " + tramo;
+    return los(p.dias_semana) + ", " + tramo + ", de " + grupos[0].desde + " a " + grupos[0].hasta;
   }
   const dias = !p.fecha_hasta || p.fecha_hasta === p.fecha_desde ? "el " + dia(p.fecha_desde) : "del " + dia(p.fecha_desde) + " al " + dia(p.fecha_hasta);
   return dias + menos(p) + ", de " + p.hora_inicio + " a " + p.hora_fin;
@@ -114,7 +134,7 @@ function institucion(p, d) {
         "Firmar el comodato" + (p.convenio_vence ? " hasta el " + dia(p.convenio_vence) : "") + (d.lugar_convenio ? ", en " + d.lugar_convenio : "") + "."
       );
     }
-    if (!p.seguro_presentado && !p.seguro_no_va) falta.push("Presentar el seguro de espectadores" + (p.riesgo ? " y el de la actividad" : "") + (p.seguro_vence ? " hasta el " + dia(p.seguro_vence) : "") + ".");
+    if (!p.seguro_presentado && !p.seguro_no_va) falta.push((p.clase === "actividad" ? "Presentar el seguro" : "Presentar el seguro de espectadores" + (p.riesgo ? " y el de la actividad" : "")) + (p.seguro_vence ? " hasta el " + dia(p.seguro_vence) : "") + ".");
     if (falta.length) partes.push("Para confirmarlo falta:\n" + falta.map((x) => "- " + x).join("\n"));
     if (!p.contra_exenta && !p.contra_entregada) partes.push("El préstamo queda sujeto a una contraprestación, que se conversa al firmar" + (p.contra_entrega_vence ? " y se cumple antes del " + dia(p.contra_entrega_vence) : "") + ".");
   } else if (p.estado === "completado") {
@@ -145,10 +165,11 @@ function recordatorio(p, d, que) {
 
 /** Aviso interno: entró un pedido por el formulario. */
 function pedidoNuevo(p, d) {
+  const fija = p.clase === "actividad";
   return {
-    asunto: "Evento nuevo " + p.codigo + ": " + p.titulo,
+    asunto: (fija ? "Actividad nueva " : "Evento nuevo ") + p.codigo + ": " + p.titulo,
     texto: [
-      "Entró un evento nuevo.",
+      fija ? "Pidieron una actividad de todas las semanas." : "Entró un evento nuevo.",
       p.titulo + "\n" + p.institucion_nombre + "\n" + lugar(d) + ", " + cuando(p) + "\n" + (p.asistentes ? p.asistentes + " personas" : "") + enCadaEspacio(d),
       (d.se_pisa ? "Se pisa con otra actividad o evento.\n" : "") + "Hay que responder antes del " + dia(p.responder_antes) + ".",
       d.ficha,
@@ -156,4 +177,4 @@ function pedidoNuevo(p, d) {
   };
 }
 
-module.exports = { dia, diasEnPalabras, enLista, detalleEspacios, cuando, institucion, recordatorio, pedidoNuevo };
+module.exports = { dia, diasEnPalabras, enLista, porHorario, detalleEspacios, cuando, institucion, recordatorio, pedidoNuevo };

@@ -3,7 +3,7 @@
  * arma el servidor (pb_hooks/lib_mensajes.js): son los mismos del correo
  * automático. Funciones puras: se prueban sin pantalla.
  */
-import type { Actividad, ItemAgenda, Pedido, UsoEspacio } from "./pocketbase";
+import type { Actividad, HorarioDia, ItemAgenda, Pedido, UsoEspacio } from "./pocketbase";
 
 /** "2026-08-18" → "martes 18/08" */
 export function diaCorto(dia: string): string {
@@ -28,7 +28,29 @@ export function enLista(l: string[]): string {
   return l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} y ${l[l.length - 1]}`;
 }
 
-type Fechas = Pick<Pedido, "fecha_desde" | "fecha_hasta" | "hora_inicio" | "hora_fin" | "dias_semana" | "fechas" | "sin_fechas">;
+type Fechas = Pick<Pedido, "fecha_desde" | "fecha_hasta" | "hora_inicio" | "hora_fin" | "dias_semana" | "fechas" | "sin_fechas" | "horarios" | "recesos">;
+
+/** Los días que comparten horario, juntos. */
+export function porHorario(dias: string[], inicio: string, fin: string, horarios: HorarioDia[] = []): { dias: string[]; desde: string; hasta: string }[] {
+  const grupos: { dias: string[]; desde: string; hasta: string }[] = [];
+  for (const d of ORDEN_DIA.filter((x) => dias.includes(x))) {
+    const h = horarios.find((x) => x.dia === d) ?? { hora_inicio: inicio, hora_fin: fin };
+    const g = grupos.find((x) => x.desde === h.hora_inicio && x.hasta === h.hora_fin);
+    if (g) g.dias.push(d);
+    else grupos.push({ dias: [d], desde: h.hora_inicio, hasta: h.hora_fin });
+  }
+  return grupos;
+}
+
+/** El horario de una actividad fija: "lunes y miércoles de 18:00 a 20:00, viernes de 17:00 a 19:00". */
+export function horarioDeActividad(a: Pick<Actividad, "dias" | "hora_inicio" | "hora_fin" | "horarios">): string {
+  return porHorario(a.dias, a.hora_inicio, a.hora_fin, a.horarios).map((g) => `${diasEnPalabras(g.dias)} de ${g.desde} a ${g.hasta}`).join(", ");
+}
+
+/** "del lunes 12/07 al viernes 23/07 y el lunes 17/08" */
+export function recesosEnPalabras(recesos: Pedido["recesos"]): string {
+  return enLista((recesos ?? []).map((r) => (r.desde === r.hasta ? `el ${diaCorto(r.desde)}` : `del ${diaCorto(r.desde)} al ${diaCorto(r.hasta)}`)));
+}
 
 /** Para las listas: "sábado 12/09", "3 días desde el lunes 04/01" o "martes y jueves desde el martes 02/03". */
 export function diaDeLista(p: Pick<Pedido, "fecha_desde" | "dias_semana" | "fechas">): string {
@@ -44,8 +66,13 @@ export function cuando(p: Fechas): string {
     return enLista(p.fechas.map((x) => `el ${diaCorto(x.fecha)} ${h(x)}`));
   }
   const menos = p.sin_fechas?.length ? `, menos ${enLista(p.sin_fechas.map((f) => `el ${diaCorto(f)}`))}` : "";
-  if (p.dias_semana?.length)
-    return `los ${diasEnPalabras(p.dias_semana)}, del ${diaCorto(p.fecha_desde)} al ${diaCorto(p.fecha_hasta)}${menos}, de ${p.hora_inicio} a ${p.hora_fin}`;
+  if (p.dias_semana?.length) {
+    const tramo = `del ${diaCorto(p.fecha_desde)} al ${diaCorto(p.fecha_hasta)}${menos}${p.recesos?.length ? `, con receso ${recesosEnPalabras(p.recesos)}` : ""}`;
+    const grupos = porHorario(p.dias_semana, p.hora_inicio, p.hora_fin, p.horarios);
+    // Con horario distinto según el día, cada grupo de días lleva el suyo.
+    if (grupos.length > 1) return `${enLista(grupos.map((g) => `los ${diasEnPalabras(g.dias)} de ${g.desde} a ${g.hasta}`))}, ${tramo}`;
+    return `los ${diasEnPalabras(p.dias_semana)}, ${tramo}, de ${grupos[0].desde} a ${grupos[0].hasta}`;
+  }
   const dias =
     !p.fecha_hasta || p.fecha_hasta === p.fecha_desde
       ? `el ${diaCorto(p.fecha_desde)}`
@@ -57,15 +84,20 @@ export function cuando(p: Fechas): string {
 export function cuandoCorto(p: Fechas): string {
   if ((p.fechas?.length ?? 0) > 3) return `${p.fechas!.length} días sueltos, del ${diaCorto(p.fecha_desde)} al ${diaCorto(p.fecha_hasta)}`;
   if ((p.sin_fechas?.length ?? 0) > 2) return `${cuando({ ...p, sin_fechas: [] })} (menos ${p.sin_fechas!.length} días)`;
-  return cuando(p);
+  // En una lista, los recesos se ven al abrirla.
+  return cuando({ ...p, recesos: [] });
 }
+
+const DIA_DE = ["dom", "lun", "mar", "mie", "jue", "vie", "sab"];
 
 /** El horario un día y en un espacio: el del espacio, el del día o el general. */
 export function horarioEn(p: Fechas & Pick<Pedido, "usos">, fecha: string, espacio?: string): { desde: string; hasta: string } {
   const u = p.usos?.find((x) => x.espacio === espacio && x.hora_inicio && x.hora_fin);
   if (u) return { desde: u.hora_inicio!, hasta: u.hora_fin! };
   const f = p.fechas?.find((x) => x.fecha === fecha);
-  return f ? { desde: f.hora_inicio, hasta: f.hora_fin } : { desde: p.hora_inicio, hasta: p.hora_fin };
+  if (f) return { desde: f.hora_inicio, hasta: f.hora_fin };
+  const d = p.horarios?.length ? p.horarios.find((x) => x.dia === DIA_DE[new Date(fecha + "T12:00:00Z").getUTCDay()]) : undefined;
+  return d ? { desde: d.hora_inicio, hasta: d.hora_fin } : { desde: p.hora_inicio, hasta: p.hora_fin };
 }
 
 /** Con más de un espacio: "Cancha 1: partidos, de 09:00 a 12:00". */
@@ -167,7 +199,7 @@ export function mensajeTaller(
   const dias = l.every((f) => h(f) === h(l[0])) ? `${l.map(diaCorto).join(", ")} ${h(l[0])}` : l.map((f) => `${diaCorto(f)} ${h(f)}`).join(", ");
   return [
     `Hola ${primerNombre(a.responsable_nombre ?? "")}, te escribimos de la ${d.organismo}.`.replace("Hola ,", "Hola,"),
-    `Te avisamos que ${dias} ${lugar(d)} va a estar ocupado por un evento («${p.titulo}»). En ese horario «${a.nombre}» no se va a poder hacer ahí.`,
+    `Te avisamos que ${dias} ${lugar(d)} va a estar ocupado por ${p.clase === "actividad" ? "otra actividad" : "un evento"} («${p.titulo}»). En ese horario «${a.nombre}» no se va a poder hacer ahí.`,
     "Cualquier duda, avisanos.",
   ].join("\n\n");
 }

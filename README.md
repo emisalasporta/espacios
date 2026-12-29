@@ -103,7 +103,7 @@ ESPACIOS_ADMIN_EMAIL=yo@ejemplo.com ESPACIOS_ADMIN_CLAVE=unaclavelarga \
 
 ## Pantallas
 
-- `/pedir/` formulario público · `/seguimiento/?c=` estado de un pedido para la institución
+- `/pedir/` formulario público, para un evento o una actividad de todas las semanas · `/seguimiento/?c=` estado de un pedido para la institución
 - `/` inicio con lo que hay que mirar hoy · `/pedidos/` y su ficha · `/calendario/`
 - `/semana/` lo de cada sede, para copiar o imprimir · `/espacios/` · `/actividades/` · `/bloqueos/`
 - `/necesidades/` lo que falta y lo que trajeron · `/tareas/` · `/instituciones/` · `/historial/`

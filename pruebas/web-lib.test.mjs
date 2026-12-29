@@ -399,7 +399,7 @@ test("el formulario arma el cuerpo y la consulta de disponibilidad", () => {
   assert.ok(!("institucion" in c) && !("pedido_por" in c));
   const q = dc.consultaDisponibilidad(c);
   assert.deepEqual(q, {
-    espacios: ["e1"], usos: [], fechas: [], sin_fechas: [], fecha_desde: "2026-09-01", fecha_hasta: "2026-09-01", hora_inicio: "10:00", hora_fin: "12:00",
+    clase: "evento", horarios: [], recesos: [], espacios: ["e1"], usos: [], fechas: [], sin_fechas: [], fecha_desde: "2026-09-01", fecha_hasta: "2026-09-01", hora_inicio: "10:00", hora_fin: "12:00",
     armado: true, armado_fecha: "2026-08-31", armado_hora_inicio: "18:00", armado_hora_fin: "20:00", dias_semana: [],
   });
   assert.equal(dc.consultaDisponibilidad({ ...c, hora_fin: "09:00" }), null, "termina antes de empezar");

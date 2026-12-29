@@ -27,8 +27,9 @@ function datosDe(r) {
   switch (c) {
     case "esp_pedidos":
       return {
-        numero: r.getInt("numero"), estado: g("estado"), espacio: g("espacio"), espacios: r.getStringSlice("espacios"),
+        clase: P.claseDe(r), numero: r.getInt("numero"), estado: g("estado"), espacio: g("espacio"), espacios: r.getStringSlice("espacios"),
         fechas: P.objetosDe(r, "fechas"), dias_semana: P.listaDe(r, "dias_semana"), sin_fechas: P.listaDe(r, "sin_fechas"),
+        horarios: P.objetosDe(r, "horarios"), recesos: P.objetosDe(r, "recesos"), disciplina: g("disciplina"),
         institucion: g("institucion"), fecha_desde: g("fecha_desde"), fecha_hasta: g("fecha_hasta"),
         hora_inicio: g("hora_inicio"), hora_fin: g("hora_fin"), tipo_evento: g("tipo_evento"),
         asistentes: r.getInt("asistentes"), origen: g("origen"),
@@ -38,7 +39,10 @@ function datosDe(r) {
     case "esp_sedes":
       return { nombre: g("nombre"), activa: r.getBool("activa"), id_externo: g("id_externo") };
     case "esp_actividades":
-      return { nombre: g("nombre"), espacio: g("espacio"), area: g("area"), activa: r.getBool("activa") };
+      return {
+        nombre: g("nombre"), espacio: g("espacio"), espacios: r.getStringSlice("espacios"), area: g("area"), disciplina: g("disciplina"),
+        dias: r.getStringSlice("dias"), desde: g("desde"), hasta: g("hasta"), pedido: g("pedido"), activa: r.getBool("activa"),
+      };
     case "esp_bloqueos":
       return { titulo: g("titulo"), espacios: r.getStringSlice("espacios"), desde: g("desde"), hasta: g("hasta") };
     case "esp_instituciones":

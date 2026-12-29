@@ -9,7 +9,7 @@
  *    fecha (para ir sincronizando de a poco).
  */
 
-const VERSION = "2.4.2";
+const VERSION = "2.5.0";
 const ESQUEMA = 3;
 
 const TABLAS = [
@@ -19,7 +19,7 @@ const TABLAS = [
   { nombre: "esp_actividades", que: "Usos fijos semanales (talleres, escuelas deportivas, institutos)." },
   { nombre: "esp_bloqueos", que: "Fechas reservadas por la Secretaría." },
   { nombre: "esp_instituciones", que: "Quiénes piden los espacios." },
-  { nombre: "esp_pedidos", que: "Pedidos de uso de un espacio y su recorrido." },
+  { nombre: "esp_pedidos", que: "Pedidos de uso de un espacio (un evento o una actividad de todas las semanas) y su recorrido." },
   { nombre: "esp_tareas", que: "Preparación de cada evento aprobado." },
   { nombre: "esp_necesidades", que: "Lo que le hace falta a cada sede." },
   { nombre: "esp_recibidos", que: "Lo que ya trajeron como contraprestación." },

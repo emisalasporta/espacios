@@ -3,7 +3,7 @@
  * edita en Configuración; acá solo se reemplazan las palabras entre llaves.
  */
 import type { Config, Pedido } from "./pocketbase";
-import { codigoCorto, nombreDe, TIPOS_EVENTO } from "./catalogos";
+import { codigoCorto, nombreDe, DISCIPLINAS, TIPOS_EVENTO } from "./catalogos";
 import { cuando, diaCorto } from "./mensajes";
 
 /** Las palabras que se pueden usar en el modelo, con lo que ponen. */
@@ -14,8 +14,8 @@ export const PALABRAS: Record<string, string> = {
   telefono: "su teléfono",
   espacio: "el espacio (o los espacios, con lo que hacen en cada uno)",
   sede: "la sede",
-  evento: "el nombre del evento",
-  tipo: "el tipo de actividad (deportiva, cultural…)",
+  evento: "el nombre del evento o de la actividad",
+  tipo: "el tipo de evento (deportivo, cultural…) o la disciplina",
   cuando: "los días y el horario",
   armado: "el día de armado, si hay",
   personas: "cuántas personas",
@@ -39,8 +39,8 @@ export function completarComodato(cfg: Config, p: Pedido, espacio: string, sede:
     espacio,
     sede,
     evento: p.titulo,
-    tipo: nombreDe(TIPOS_EVENTO, p.tipo_evento).toLowerCase(),
-    cuando: conAnio(cuando(p), [p.fecha_desde, p.fecha_hasta, ...(p.fechas ?? []).map((x) => x.fecha), ...(p.sin_fechas ?? [])]),
+    tipo: (p.clase === "actividad" ? nombreDe(DISCIPLINAS, p.disciplina) : nombreDe(TIPOS_EVENTO, p.tipo_evento)).toLowerCase(),
+    cuando: conAnio(cuando(p), [p.fecha_desde, p.fecha_hasta, ...(p.fechas ?? []).map((x) => x.fecha), ...(p.sin_fechas ?? []), ...(p.recesos ?? []).flatMap((r) => [r.desde, r.hasta])]),
     armado:
       p.armado && p.armado_fecha ? `Puede entrar a armar el ${conAnio(diaCorto(p.armado_fecha), [p.armado_fecha])}, de ${p.armado_hora_inicio || "08:00"} a ${p.armado_hora_fin || "20:00"}.` : "",
     personas: p.asistentes ? `${p.asistentes} personas` : "____________________",

@@ -1,7 +1,8 @@
 ---
 /**
  * Todas las actividades fijas (deporte social, adaptado, institutos, talleres)
- * de todas las sedes. Se cargan acá o desde la ficha de cada espacio.
+ * de todas las sedes. Se cargan acá, desde el formulario o desde la ficha de cada
+ * espacio. Las que pidió una institución aparecen solas al aprobarlas.
  */
 import AppLayout from "../../layouts/AppLayout.astro";
 ---
@@ -10,23 +11,26 @@ import AppLayout from "../../layouts/AppLayout.astro";
   <div class="toolbar">
     <label class="field"><select id="sede" aria-label="Sede"><option value="">Todas las sedes</option></select></label>
     <label class="field"><select id="area" aria-label="Área"><option value="">Todas las áreas</option></select></label>
+    <label class="field"><select id="disciplina" aria-label="Disciplina"><option value="">Todas las disciplinas</option></select></label>
     <span class="empuja"></span>
     <button class="btn btn-primary hidden" type="button" id="nueva">Nueva actividad</button>
   </div>
+  <p class="nota hidden" id="porDecidir" style="margin-top:0"></p>
   <div id="lista" class="apilado"><div class="vacio">Cargando…</div></div>
 </AppLayout>
 
 <script>
   import { pb, type Actividad, type Espacio } from "../../lib/pocketbase";
-  import { requiereSesion, puedeGestionar, esResponsable, usuarioActual } from "../../lib/auth";
-  import { esc, hoyInput, fecha, mensajeDeError } from "../../lib/ui";
-  import { AREAS, DIAS, nombreDe, ofrecidas, opciones } from "../../lib/catalogos";
+  import { requiereSesion, puedeCargar, puedeGestionar, esResponsable, usuarioActual, veTodo } from "../../lib/auth";
+  import { aviso, enlace, esc, hoyInput, mensajeDeError } from "../../lib/ui";
+  import { ofrecidas, opciones } from "../../lib/catalogos";
   import { listaEspacios, listaSedes } from "../../lib/datos";
-  import { modalActividad } from "../../lib/modales";
+  import { filaActividad, modalActividad } from "../../lib/modales";
 
   const lista = document.getElementById("lista")!;
   const selSede = document.getElementById("sede") as HTMLSelectElement;
   const selArea = document.getElementById("area") as HTMLSelectElement;
+  const selDisciplina = document.getElementById("disciplina") as HTMLSelectElement;
   const nueva = document.getElementById("nueva") as HTMLButtonElement;
   let actividades: Actividad[] = [];
   let espacios: Espacio[] = [];
@@ -41,34 +45,38 @@ import AppLayout from "../../layouts/AppLayout.astro";
 
   function dibujar() {
     const hoy = hoyInput();
-    const orden = Object.keys(DIAS);
     const puede = new Set(mios().map((e) => e.id));
     const grupos = espacios
       .filter((e) => !selSede.value || e.sede === selSede.value)
-      .map((e) => ({ e, suyas: actividades.filter((a) => a.espacio === e.id && (!selArea.value || a.area === selArea.value)) }))
+      .map((e) => ({ e, suyas: actividades.filter((a) => (a.espacios?.length ? a.espacios : [a.espacio]).includes(e.id) && (!selArea.value || a.area === selArea.value) && (!selDisciplina.value || a.disciplina === selDisciplina.value)) }))
       .filter((g) => g.suyas.length);
     lista.innerHTML =
       grupos
         .map(
           ({ e, suyas }) => `<section class="card"><div class="panel-cab"><h2>${esc(e.nombre)}</h2><span class="nota" style="margin:0">${esc(e.expand?.sede?.nombre ?? "")}</span></div><div class="filas">${suyas
-            .map((a) => {
-              const dias = [...a.dias].sort((x, y) => orden.indexOf(x) - orden.indexOf(y)).map((d) => DIAS[d]).join(", ");
-              const terminada = a.hasta && a.hasta < hoy;
-              const cuerpo = `<span class="txt"><b>${esc(a.nombre)}</b><span>${esc([`${dias}, ${a.hora_inicio} a ${a.hora_fin}`, a.responsable_nombre, a.hasta ? `hasta el ${fecha(a.hasta)}` : ""].filter(Boolean).join(" · "))}</span></span>
-                <span class="lado">${!a.activa ? `<span class="pill neutral">Pausada</span>` : terminada ? `<span class="pill neutral">Terminó</span>` : a.area ? `<span class="pill info">${esc(nombreDe(AREAS, a.area))}</span>` : ""}</span>`;
-              return puede.has(e.id) ? `<button type="button" class="fila boton" data-id="${esc(a.id)}">${cuerpo}</button>` : `<div class="fila">${cuerpo}</div>`;
-            })
+            .map((a) => filaActividad(a, hoy, puede.has(e.id)))
             .join("")}</div></section>`,
         )
         .join("") || `<div class="card pad vacio">${actividades.length ? "No hay actividades con ese filtro." : "Todavía no hay actividades fijas cargadas."}</div>`;
-    lista.querySelectorAll<HTMLButtonElement>("[data-id]").forEach((b) =>
-      b.addEventListener("click", () => modalActividad({ actividad: actividades.find((a) => a.id === b.dataset.id), espacios: mios(), despues: cargar })),
+    lista.querySelectorAll<HTMLButtonElement>("[data-act]").forEach((b) =>
+      b.addEventListener("click", () => abrir({ actividad: actividades.find((a) => a.id === b.dataset.act) })),
     );
+  }
+
+  const abrir = (o: { actividad?: Actividad }) => modalActividad({ ...o, espacios: mios(), despues: cargar }).catch((e) => aviso(mensajeDeError(e), "error"));
+
+  /** Las que pidieron y todavía no se decidieron: están en Eventos, y desde acá se llega. */
+  async function porDecidir() {
+    if (!veTodo() && !puedeCargar()) return;
+    const n = (await pb.collection("esp_pedidos").getList(1, 1, { filter: "clase = 'actividad' && (estado = 'pendiente' || estado = 'evaluacion')", fields: "id", requestKey: "acts_pedidas" })).totalItems;
+    const caja = document.getElementById("porDecidir")!;
+    caja.classList.toggle("hidden", !n);
+    caja.innerHTML = `<a href="${enlace("/pedidos", { clase: "actividad" })}">${n === 1 ? "Hay una actividad pedida" : `Hay ${n} actividades pedidas`} por decidir</a>`;
   }
 
   async function cargar() {
     try {
-      actividades = await pb.collection("esp_actividades").getFullList<Actividad>({ sort: "-activa,hora_inicio,nombre", requestKey: "acts" });
+      actividades = await pb.collection("esp_actividades").getFullList<Actividad>({ sort: "-activa,hora_inicio,nombre", expand: "institucion", requestKey: "acts" });
       dibujar();
     } catch (e) {
       lista.innerHTML = `<div class="card pad">No se pudo cargar: ${esc(mensajeDeError(e))}</div>`;
@@ -83,11 +91,18 @@ import AppLayout from "../../layouts/AppLayout.astro";
     selArea.insertAdjacentHTML("beforeend", opciones(ofrecidas("area")));
     if (mios().length) {
       nueva.classList.remove("hidden");
-      nueva.addEventListener("click", () => modalActividad({ espacios: mios(), despues: cargar }));
+      // El equipo la carga con el formulario, que además avisa si se pisa con algo.
+      nueva.addEventListener("click", () => (puedeGestionar() ? void (location.href = enlace("/pedidos/nuevo", { clase: "actividad", destino: "directa" })) : void abrir({})));
     }
     selSede.addEventListener("change", dibujar);
     selArea.addEventListener("change", dibujar);
-    await cargar();
+    selDisciplina.insertAdjacentHTML("beforeend", opciones(ofrecidas("disciplina")));
+    selDisciplina.addEventListener("change", dibujar);
+    await Promise.all([cargar(), porDecidir()]);
+    if (new URLSearchParams(location.search).get("nueva")) {
+      aviso("Actividad guardada");
+      history.replaceState(null, "", "/actividades/");
+    }
   }
 
   if (requiereSesion()) iniciar().catch((e) => (lista.innerHTML = `<div class="card pad">${esc(mensajeDeError(e))}</div>`));

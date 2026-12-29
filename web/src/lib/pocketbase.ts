@@ -59,10 +59,36 @@ export type Espacio = {
   expand?: { sede?: Sede; responsables?: Usuario[] };
 };
 
+/** Un día de la semana con un horario distinto del general. */
+export type HorarioDia = { dia: string; hora_inicio: string; hora_fin: string };
+/** Un tramo en que la actividad no se hace. */
+export type Receso = { desde: string; hasta: string };
+
 export type Actividad = {
   id: string;
+  /** El primero de `espacios`. */
   espacio: string;
+  espacios?: string[];
+  usos?: UsoEspacio[];
+  horarios?: HorarioDia[];
+  recesos?: Receso[];
   nombre: string;
+  /** Quién la da, si no es de la Secretaría. */
+  institucion?: string;
+  /** Si salió de un pedido aprobado: se cambia desde ahí. */
+  pedido?: string;
+  disciplina?: string;
+  dirigida?: string;
+  asistentes?: number;
+  responsable_email?: string;
+  contacto2_nombre?: string;
+  contacto2_telefono?: string;
+  necesidades?: string[];
+  necesidades_detalle?: string;
+  cobra_entrada?: boolean;
+  valor_entrada?: number;
+  descripcion?: string;
+  expand?: { institucion?: Institucion };
   area?: string;
   dias: string[];
   hora_inicio: string;
@@ -116,8 +142,20 @@ export type ItemContra = {
   codigo?: string;
 };
 
+export type Clase = "evento" | "actividad";
+
 export type Pedido = {
   id: string;
+  /** Un evento o una actividad de todas las semanas. */
+  clase?: Clase;
+  area?: string;
+  disciplina?: string;
+  dirigida?: string;
+  contacto2_nombre?: string;
+  contacto2_telefono?: string;
+  /** En una actividad: los días con otro horario y los recesos. */
+  horarios?: HorarioDia[];
+  recesos?: Receso[];
   numero: number;
   codigo: string;
   institucion: string;
@@ -275,7 +313,7 @@ export type Config = {
 };
 
 /** Las listas que se editan en Configuración › Listas. */
-export type NombreLista = "tipo_evento" | "tipo_institucion" | "tipo_espacio" | "caracteristicas" | "area" | "prioridad";
+export type NombreLista = "tipo_evento" | "tipo_institucion" | "tipo_espacio" | "caracteristicas" | "disciplina" | "area" | "prioridad";
 export type Listas = Record<NombreLista, OpcionNecesidad[]>;
 
 export type Deuda = { id: string; codigo: string; titulo: string; institucion: string; fecha: string; debe: string };
@@ -313,6 +351,9 @@ export type ItemAgenda = {
   tipo: "pedido" | "armado" | "actividad" | "bloqueo";
   id: string;
   numero?: number;
+  clase?: Clase;
+  /** En una actividad: el pedido del que salió, si salió de uno. */
+  pedido?: string;
   espacio: string;
   fecha: string;
   desde: string;
@@ -333,7 +374,7 @@ export type Conflicto = {
   fecha: string;
   desde: string;
   hasta: string;
-  extra?: { responsable_nombre?: string; responsable_telefono?: string; area?: string; numero?: number; institucion?: string; motivo?: string; recibido?: string };
+  extra?: { clase?: Clase; pedido?: string; responsable_nombre?: string; responsable_telefono?: string; area?: string; numero?: number; institucion?: string; motivo?: string; recibido?: string };
 };
 
 export type Disponibilidad = {

@@ -12,12 +12,13 @@
  */
 
 const LISTAS = {
-  tipo_evento: { tabla: "esp_pedidos", campo: "tipo_evento", titulo: "Tipo de actividad" },
-  tipo_institucion: { tabla: "esp_instituciones", campo: "tipo", titulo: "Tipo de institución" },
-  tipo_espacio: { tabla: "esp_espacios", campo: "tipo", titulo: "Tipo de espacio" },
-  caracteristicas: { tabla: "esp_espacios", campo: "caracteristicas", titulo: "Qué tiene el espacio" },
-  area: { tabla: "esp_actividades", campo: "area", titulo: "Área de las actividades fijas" },
-  prioridad: { tabla: "esp_necesidades", campo: "prioridad", titulo: "Prioridad de las necesidades" },
+  tipo_evento: { tablas: ["esp_pedidos"], campo: "tipo_evento", titulo: "Tipo de evento" },
+  tipo_institucion: { tablas: ["esp_instituciones"], campo: "tipo", titulo: "Tipo de institución" },
+  tipo_espacio: { tablas: ["esp_espacios"], campo: "tipo", titulo: "Tipo de espacio" },
+  caracteristicas: { tablas: ["esp_espacios"], campo: "caracteristicas", titulo: "Qué tiene el espacio" },
+  disciplina: { tablas: ["esp_actividades", "esp_pedidos"], campo: "disciplina", titulo: "Disciplina" },
+  area: { tablas: ["esp_actividades", "esp_pedidos"], campo: "area", titulo: "Área de las actividades fijas" },
+  prioridad: { tablas: ["esp_necesidades"], campo: "prioridad", titulo: "Prioridad de las necesidades" },
 };
 
 function leerJson(r, campo, vacio) {
@@ -102,7 +103,7 @@ function controlar(app, r, err) {
       continue;
     }
     salida[k] = limpiar(pedidas[k], antes, def.titulo, err);
-    quitadasEnUso(antes, salida[k], (c) => enUso(app, def.tabla, def.campo, c), def.titulo, err);
+    quitadasEnUso(antes, salida[k], (c) => def.tablas.some((t) => enUso(app, t, def.campo, c)), def.titulo, err);
   }
   r.set("listas", salida);
 
@@ -113,7 +114,7 @@ function controlar(app, r, err) {
     const limpias = limpiar(nec, necAntes, "Qué necesitan", err);
     quitadasEnUso(
       necAntes, limpias,
-      (c) => app.findRecordsByFilter("esp_pedidos", "necesidades ~ {:c}", "", 1, 0, { c: '"' + c + '"' }).length > 0,
+      (c) => ["esp_pedidos", "esp_actividades"].some((t) => app.findRecordsByFilter(t, "necesidades ~ {:c}", "", 1, 0, { c: '"' + c + '"' }).length > 0),
       "Qué necesitan", err
     );
     r.set("necesidades", limpias);
@@ -124,21 +125,23 @@ function controlar(app, r, err) {
 /** Los campos de la base aceptan todo lo que está (o estuvo) en las listas. */
 function sincronizar(app, listas) {
   for (const k in LISTAS) {
-    const tabla = app.findCollectionByNameOrId(LISTAS[k].tabla);
-    const campo = tabla.fields.getByName(LISTAS[k].campo);
-    const valores = [];
-    for (const v of campo.values) valores.push(String(v));
-    let falta = false;
-    (listas[k] || []).forEach((x) => {
-      if (valores.indexOf(x.clave) >= 0) return;
-      valores.push(x.clave);
-      falta = true;
-    });
-    if (!falta) continue;
-    campo.values = valores;
-    // En «qué tiene» se puede tildar todo.
-    if (k === "caracteristicas") campo.maxSelect = valores.length;
-    app.save(tabla);
+    for (let i = 0; i < LISTAS[k].tablas.length; i++) {
+      const tabla = app.findCollectionByNameOrId(LISTAS[k].tablas[i]);
+      const campo = tabla.fields.getByName(LISTAS[k].campo);
+      const valores = [];
+      for (const v of campo.values) valores.push(String(v));
+      let falta = false;
+      (listas[k] || []).forEach((x) => {
+        if (valores.indexOf(x.clave) >= 0) return;
+        valores.push(x.clave);
+        falta = true;
+      });
+      if (!falta) continue;
+      campo.values = valores;
+      // En «qué tiene» se puede tildar todo.
+      if (k === "caracteristicas") campo.maxSelect = valores.length;
+      app.save(tabla);
+    }
   }
 }
 

@@ -30,7 +30,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
   import { veTodo } from "../../lib/auth";
 
   type Evento = { id: string; codigo: string; fecha: string; desde: string; hasta: string; espacio: string; titulo: string; institucion: string; armado: boolean };
-  type Fija = { id: string; nombre: string; espacio: string; dias: string[]; desde: string; hasta: string; responsable: string; suspendida: string[] };
+  type Fija = { id: string; nombre: string; espacio: string; dias: string[]; desde: string; hasta: string; responsable: string; suspendida: string[]; receso: string[]; institucion: string; telefono: string; contacto2: string; personas: number; dirigida: string; necesitan: string; observaciones: string };
   type Bloqueo = { id: string; titulo: string; espacio: string; desde: string; hasta: string; horas: string };
   type SedeSemana = {
     id: string; nombre: string; encargado_nombre: string; encargado_telefono: string; espacios: number;
@@ -74,10 +74,15 @@ import AppLayout from "../../layouts/AppLayout.astro";
                   <span class="txt"><b>${esc(b.espacio)} no disponible</b> <span>${esc(b.titulo)}</span></span></div>` })),
             ].sort((a, b) => (a.clave < b.clave ? -1 : 1));
             const fijas = s.actividades
-              .map(
-                (a) => `<div class="renglon"><span class="dia">${esc([...a.dias].sort((x, y) => orden.indexOf(x) - orden.indexOf(y)).map((d) => DIAS[d]).join(", "))}</span><span class="hora">${esc(a.desde)} a ${esc(a.hasta)}</span>
-                  <span class="txt"><b>${esc(a.nombre)}</b> <span>${esc([a.responsable, a.espacio].filter(Boolean).join(" · "))}</span>${a.suspendida.length ? ` <span class="urg-vencido">Se suspende el ${esc(a.suspendida.map(diaCorto).join(", "))}</span>` : ""}</span></div>`,
-              )
+              .map((a) => {
+                // Lo que le sirve al encargado: quiénes van, qué necesitan y a quién llamar.
+                const extra = [
+                  a.personas ? `${a.personas} personas` : "", a.dirigida, a.necesitan ? `Necesitan: ${a.necesitan}` : "",
+                  a.telefono ? `Tel. ${a.telefono}` : "", a.contacto2 ? `También: ${a.contacto2}` : "", a.observaciones,
+                ].filter(Boolean).join(" · ");
+                return `<div class="renglon"><span class="dia">${esc([...a.dias].sort((x, y) => orden.indexOf(x) - orden.indexOf(y)).map((d) => DIAS[d]).join(", "))}</span><span class="hora">${a.dias.length ? `${esc(a.desde)} a ${esc(a.hasta)}` : "Receso"}</span>
+                  <span class="txt"><b>${esc(a.nombre)}</b> <span>${esc([a.institucion, a.responsable, a.espacio].filter(Boolean).join(" · "))}</span>${a.suspendida.length ? ` <span class="urg-vencido">Se suspende el ${esc(a.suspendida.map(diaCorto).join(", "))}</span>` : ""}${a.receso.length ? ` <span class="receso">No se hace por receso: ${esc(a.receso.map(diaCorto).join(", "))}</span>` : ""}${extra ? `<span class="extra">${esc(extra)}</span>` : ""}</span></div>`;
+              })
               .join("");
             return `<section class="card pad hoja-sede">
               <div class="sede-cab"><div><h3>${esc(s.nombre)}</h3><div class="meta">${esc(s.encargado_nombre ? `Encargado: ${s.encargado_nombre}` : "Sin encargado cargado")}</div></div>

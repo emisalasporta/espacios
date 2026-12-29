@@ -20,10 +20,11 @@ import AppLayout from "../../../layouts/AppLayout.astro";
   import { requiereSesion, puedeGestionar, esDireccion, usuarioActual, veTodo, puedeCargar, esResponsable } from "../../../lib/auth";
   import { aviso, esc, enlace, fecha, hoyInput, mensajeDeError, momentoLocal, montoARS } from "../../../lib/ui";
   import {
-    ESTADOS, PASOS, REABRIR, CONFIRMADOS, PRIORIDADES, TIPOS_EVENTO, ESTADOS_TAREA, casillas, catalogoNecesidades, codigoCorto, nombreDe, ofrecidas, opciones, pillEstado, porDecidir,
+    AREAS, DISCIPLINAS, ESTADOS, PASOS, REABRIR, CONFIRMADOS, PRIORIDADES, TIPOS_EVENTO, ESTADOS_TAREA, casillas, catalogoNecesidades, codigoCorto, comoSeDice, nombreDe, ofrecidas, opciones, pillEstado, porDecidir,
   } from "../../../lib/catalogos";
   import { configuracion, listaEspacios, listaSedes, listaUsuarios, nombreEspacio, nombreEspacios, nombrePersona } from "../../../lib/datos";
-  import { cuando, detalleEspacios, enlaceCorreo, enlaceLlamar, enlaceWhatsApp, mensajeTaller, type Datos } from "../../../lib/mensajes";
+  import { avisarCapacidad, casoDe, mostrarSegun, segun } from "../../../lib/clase";
+  import { cuando, detalleEspacios, enlaceCorreo, enlaceLlamar, enlaceWhatsApp, mensajeTaller, recesosEnPalabras, type Datos } from "../../../lib/mensajes";
   import { contraDefinida, diaEnCatamarca, faltaParaCompletar, textoPlazo, urgenciaDe } from "../../../lib/alertas";
   import { enPalabras, faltan, itemDe, ordenar, porcentajeDe, proponer, referencia, totalDe, type Comprometido } from "../../../lib/contraprestacion";
   import { abrirModal, campo, confirmar, valores } from "../../../lib/modal";
@@ -57,6 +58,10 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     return `<div><dt>${esc(nombre)}</dt><dd>${html ? valor : esc(valor)}</dd></div>`;
   }
 
+  /** Es un evento o una actividad de todas las semanas: así se la nombra. */
+  const dice = () => comoSeDice(p.clase);
+  const fija = () => p.clase === "actividad";
+
   /** Los espacios que usa, todos de la misma sede. */
   const susEspacios = () => (p.espacios?.length ? p.espacios : [p.espacio]).flatMap((id) => espacios.find((x) => x.id === id) ?? []);
   const nombreCorto = (id: string) => nombreEspacio(espacios, id, false);
@@ -77,10 +82,10 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     if (a === "aprobado") {
       const conCorreo = ayuda?.correo_activo && p.solicitante_email;
       abrirModal({
-        titulo: "Aprobar el evento",
+        titulo: `Aprobar ${dice().el}`,
         textoGuardar: "Aprobar",
         ancho: "chico",
-        cuerpo: `<p class="nota" style="margin-top:0">Entra en el calendario de todos y se arman las tareas de preparación. ${
+        cuerpo: `<p class="nota" style="margin-top:0">${fija() ? "Queda en Actividades fijas y en el calendario de todos." : "Entra en el calendario de todos y se arman las tareas de preparación."} ${
           conCorreo ? `Le sale solo un correo a ${esc(p.solicitante_email)} para que venga a firmar el comodato.` : "Después avisale a la institución con el mensaje que queda listo en la ficha."
         }</p>
         <div class="form-grid">${campoConflicto()}
@@ -92,17 +97,17 @@ import AppLayout from "../../../layouts/AppLayout.astro";
           disp = null;
           await guardar(
             { estado: "aprobado", convenio_vence: v.convenio_vence, seguro_vence: v.seguro_vence, ...(v.conflicto_motivo ? { conflicto_motivo: v.conflicto_motivo } : {}) },
-            "Evento aprobado",
+            `${dice().El} aprobad${dice().a}`,
           );
         },
       });
     } else if (a === "inviable") {
       const confirmado = CONFIRMADOS.includes(p.estado);
       abrirModal({
-        titulo: p.estado === "finalizado" ? "El evento no se hizo" : confirmado ? "El evento no se hace" : "No se puede hacer",
+        titulo: p.estado === "finalizado" ? `${dice().el[0].toUpperCase()}${dice().el.slice(1)} no se hizo` : confirmado ? `${dice().el[0].toUpperCase()}${dice().el.slice(1)} no se hace` : "No se puede hacer",
         textoGuardar: "Marcar inviable",
         ancho: "chico",
-        cuerpo: `<p class="nota" style="margin-top:0">A la institución no se le escribe nada: se la llama por teléfono. Lo que anotes acá lo ve solo el equipo.</p>
+        cuerpo: `<p class="nota" style="margin-top:0">A la institución no se le escribe nada: se la llama por teléfono. Lo que anotes acá lo ve solo el equipo.${confirmado && fija() ? " También sale de Actividades fijas; si ya empezó, queda terminada con fecha de ayer." : ""}</p>
           ${campo("Motivo", `<textarea name="motivo" rows="3" maxlength="1000" required minlength="3">${esc(p.motivo ?? "")}</textarea>`)}
           ${campo("Qué se le puede ofrecer (opcional)", `<input name="alternativa" maxlength="500" value="${esc(p.alternativa ?? "")}" placeholder="Ej.: otro día u otro espacio" />`)}
           <label class="chk"><input type="checkbox" name="se_bajo" data-bool ${p.se_bajo ? "checked" : ""}/> Se bajó la institución (no hace falta llamar)</label>`,
@@ -114,10 +119,10 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     } else if (a === "completado") {
       const falta = faltaParaCompletar(p);
       if (falta.length) return aviso(`Para completarlo falta ${falta.join(" y ")}.`, "error");
-      guardar({ estado: "completado" }, "Evento completado").catch(fallo);
+      guardar({ estado: "completado" }, `${dice().El} completad${dice().a}`).catch(fallo);
     } else if (REABRIR[p.estado] === a) {
-      confirmar(`¿Reabrir este evento? Vuelve a «${ESTADOS[a].nombre}» y queda anotado en el historial.`, "Sí, reabrir").then((ok) => {
-        if (ok) guardar({ estado: a }, "Evento reabierto").catch(fallo);
+      confirmar(`¿Reabrir ${dice().el}? Vuelve a «${ESTADOS[a].nombre}» y queda anotado en el historial.`, "Sí, reabrir").then((ok) => {
+        if (ok) guardar({ estado: a }, `${dice().El} reabiert${dice().a}`).catch(fallo);
       });
     } else if (a === "evaluacion") {
       const yo = usuarioActual()!;
@@ -147,12 +152,12 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       case "evaluacion":
         return "Hablá con quien haga falta y decidí.";
       case "aprobado":
-        return "Falta que cumplan lo de abajo antes del evento.";
+        return fija() ? "Está en Actividades fijas. Falta que cumplan lo de abajo antes de empezar." : "Falta que cumplan lo de abajo antes del evento.";
       case "en_proceso":
-        return "El evento está pasando ahora.";
+        return fija() ? "La actividad está en marcha." : "El evento está pasando ahora.";
       case "finalizado": {
         const f = faltaParaCompletar(p);
-        return f.length ? `El evento ya fue. Para completarlo falta ${f.join(" y ")}.` : "Está todo: ya se puede completar.";
+        return f.length ? `${fija() ? "La actividad ya terminó" : "El evento ya fue"}. Para completarl${dice().a} falta ${f.join(" y ")}.` : "Está todo: ya se puede completar.";
       }
       case "completado":
         return "Cumplieron con todo. Ya se puede dar la constancia.";
@@ -177,6 +182,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       }
       botones.push(...PASOS[p.estado].filter((a) => a !== "pendiente").map(botonDecidir));
     }
+    if (fija() && CONFIRMADOS.includes(p.estado) && p.estado !== "completado") botones.push(`<a class="btn btn-sm btn-ghost" href="/actividades/">Ver Actividades fijas</a>`);
     if (p.estado === "completado") botones.unshift(`<a class="btn btn-sm btn-primary" href="${enlace("/imprimir", { tipo: "constancia", id: p.id })}" target="_blank" rel="noopener">Imprimir la constancia</a>`);
     const interno =
       p.estado === "inviable" && p.motivo ? `<dl class="dl" style="margin-top:12px">${dato("Motivo (interno)", p.motivo)}${dato("Se le puede ofrecer", p.alternativa)}</dl>` : "";
@@ -273,7 +279,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
         detalle: !p.devolucion
           ? yaFue
             ? "Falta anotar cómo quedó"
-            : "Se anota después del evento"
+            : fija() ? "Se anota cuando termina" : "Se anota después del evento"
           : `${danos ? `<span class="${p.danos_resueltos ? "" : "urg-vencido"}">Con daños${p.danos_resueltos ? ", ya resueltos" : p.danos_vence ? `, a resolver ${esc(p.danos_vence >= hoyInput() ? "hasta el " + fecha(p.danos_vence) : textoPlazo(p.danos_vence, hoyInput()).replace("venció", "desde"))}` : ""}: ${esc(p.devolucion_detalle)}</span>` : "En condiciones"} · ${esc(
               [p.devolucion_por, fecha(p.devolucion_en)].filter(Boolean).join(", "),
             )}`,
@@ -289,7 +295,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
 
   function editarSeguro() {
     abrirModal({
-      titulo: "Seguro del evento",
+      titulo: `Seguro ${dice().del}`,
       ancho: "chico",
       cuerpo: `${campo("Compañía y número de póliza", `<input name="seguro_detalle" maxlength="300" value="${esc(p.seguro_detalle ?? "")}"/>`, "Si no corresponde, anotá por qué.")}
         ${campo("Presentarlo hasta", `<input type="date" name="seguro_vence" value="${esc(p.seguro_vence ?? "")}"/>`)}
@@ -361,7 +367,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
                 ref.renglones.length > 1 ? ` En total, ${esc(montoARS(ref.total))}.` : ""
               }${ref.sinValor.length ? ` Falta el valor por hora de ${esc(ref.sinValor.join(", "))}.` : ""} Con el ${ref.porcentaje} %, ${ref.pedir ? `la referencia es <b>${esc(montoARS(ref.pedir))}</b>` : "no se pide nada"}.`
             : `Para calcular una referencia, cargá el valor por hora ${lugares.length > 1 ? "de los espacios" : "del espacio"}.`
-        }${p.cobra_entrada ? ` <b>Cobran entrada${p.valor_entrada ? ` de ${esc(montoARS(p.valor_entrada))}` : ""}</b>, para ${p.asistentes} personas.` : ""}</p>
+        }${p.cobra_entrada ? ` <b>Cobran ${fija() ? "cuota" : "entrada"}${p.valor_entrada ? ` de ${esc(montoARS(p.valor_entrada))}` : ""}</b>, para ${p.asistentes} personas.` : ""}</p>
         <label class="chk"><input type="checkbox" name="contra_exenta" data-bool ${p.contra_exenta ? "checked" : ""}/> No se pide nada (excepción)</label>
         <div data-con-contra>
           <div class="sub-titulo">Lo que falta en ${esc(lugares[0]?.expand?.sede?.nombre ?? "la sede")} y en el depósito
@@ -532,7 +538,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
             : ""
         }
       </div>
-      <p class="nota">${p.solicitante_email ? "" : "No dejó correo: avisale por WhatsApp o por teléfono. "}La institución sigue el evento <a href="${esc(ayuda.seguimiento)}" target="_blank" rel="noopener">en su enlace</a>.</p>
+      <p class="nota">${p.solicitante_email ? "" : "No dejó correo: avisale por WhatsApp o por teléfono. "}La institución lo sigue <a href="${esc(ayuda.seguimiento)}" target="_blank" rel="noopener">en su enlace</a>.</p>
     </div>${cajaRecordar()}`;
   }
 
@@ -590,11 +596,12 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     const cap = lugares.every((e) => e.capacidad) ? lugares.reduce((t, e) => t + e.capacidad!, 0) : 0;
     const usos = detalleEspacios(p, nombreCorto);
     const pasa = !!cap && (p.asistentes ?? 0) > cap;
-    return `<div class="caja"><h3>Datos del evento</h3><dl class="dl">
-      ${dato("Actividad", nombreDe(TIPOS_EVENTO, p.tipo_evento))}
+    return `<div class="caja"><h3>Datos ${dice().del}</h3><dl class="dl">
+      ${fija() ? dato("Disciplina", nombreDe(DISCIPLINAS, p.disciplina)) + dato("Dirigida a", p.dirigida) + dato("Área", p.area ? nombreDe(AREAS, p.area) : "") : dato("Tipo", nombreDe(TIPOS_EVENTO, p.tipo_evento))}
+      ${dato("Recesos", recesosEnPalabras(p.recesos))}
       ${dato("En cada espacio", usos.map((x) => esc(x)).join("<br>"), true)}
       ${dato("Personas", `${p.asistentes ?? ""}${pasa ? ` <span class="urg-vencido">supera las ${cap} ${lugares.length > 1 ? "de esos espacios" : "del espacio"}</span>` : ""}`, true)}
-      ${dato("Entrada", p.cobra_entrada ? `Paga${p.valor_entrada ? ", " + montoARS(p.valor_entrada) : ""}` : "Gratuita")}
+      ${dato(fija() ? "Cuota" : "Entrada", p.cobra_entrada ? `Paga${p.valor_entrada ? ", " + montoARS(p.valor_entrada) : ""}` : "Gratuita")}
       ${dato("Riesgo", p.riesgo ? "Hay actividades de riesgo" : "")}
       ${dato("Armado", p.armado && p.armado_fecha ? `${fecha(p.armado_fecha)} de ${p.armado_hora_inicio} a ${p.armado_hora_fin}` : "")}
       ${dato("Necesitan", [nec, p.necesidades_detalle].filter(Boolean).join(". "))}
@@ -603,6 +610,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       ${dato("Responsable", [p.solicitante_nombre, p.solicitante_cargo].filter(Boolean).join(", "))}
       ${dato("Teléfono", llamar ? `<a href="${esc(llamar)}">${esc(p.solicitante_telefono)}</a>` : esc(p.solicitante_telefono), true)}
       ${dato("Correo", p.solicitante_email || "No dejó: se le avisa por WhatsApp o por teléfono")}
+      ${dato("Otro contacto", [p.contacto2_nombre, p.contacto2_telefono].filter(Boolean).join(", "))}
       ${dato("Llegó por", origen)}
       ${dato("Recibido", `${m.dia} ${m.hora}${p.dias_al_entrar !== undefined ? ` · con ${p.dias_al_entrar} días de anticipación` : ""}`)}
       ${dato("Llegó la nota", p.recibido_el && p.recibido_el !== diaEnCatamarca(p.created) ? fecha(p.recibido_el) : "")}
@@ -649,35 +657,45 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     const suyos = susEspacios().map((e) => e.id);
     const disponibles = espacios.filter((e) => e.activo || suyos.includes(e.id));
     const conEspacios = sedes.filter((s) => disponibles.some((e) => e.sede === s.id));
+    // Un rótulo que cambia si se pasa de evento a actividad (solo antes de decidir).
+    const vario = (evento: string, actividad: string, control: string, ancho = false) => campo("@@", control, "", ancho).replace("@@", () => segun({ evento, actividad }));
+    const clase = (v: string, t: string) => `<label class="chk chico"><input type="radio" name="clase" value="${v}" ${(p.clase || "evento") === v ? "checked" : ""}/> ${t}</label>`;
     abrirModal({
-      titulo: `Editar el evento ${codigoCorto(p.numero)}`,
-      cuerpo: `<div class="form-grid">
-        ${campo("Nombre del evento", `<input name="titulo" required minlength="2" maxlength="150" value="${esc(p.titulo)}"/>`, "", true)}
-        ${campo("Tipo de actividad", `<select name="tipo_evento">${opciones(ofrecidas("tipo_evento", [p.tipo_evento]), p.tipo_evento ?? "")}</select>`)}
+      titulo: `Editar ${dice().el} ${codigoCorto(p.numero)}`,
+      cuerpo: `${porDecidir(p.estado) ? `<div class="opciones" style="margin:0 0 14px" role="radiogroup" aria-label="Qué es">${clase("evento", "Es un evento")}${clase("actividad", "Es una actividad")}</div>` : `<input type="hidden" name="clase" value="${fija() ? "actividad" : "evento"}"/>`}
+      <div class="form-grid">
+        ${vario("Nombre del evento", "Nombre de la actividad", `<input name="titulo" required minlength="2" maxlength="150" value="${esc(p.titulo)}"/>`, true)}
+        <div data-para="evento">${campo("Tipo de evento", `<select name="tipo_evento" required>${opciones(ofrecidas("tipo_evento", [p.tipo_evento]), p.tipo_evento ?? "", "Elegí…")}</select>`)}</div>
+        <div data-para="actividad">${campo("Disciplina", `<select name="disciplina" required>${opciones(ofrecidas("disciplina", [p.disciplina]), p.disciplina ?? "", "Elegí…")}</select>`)}</div>
         ${campo("Personas", `<input type="number" name="asistentes" min="0" step="1" value="${p.asistentes ?? ""}"/>`)}
         ${campo("Institución", `<select name="institucion">${instituciones.map((i) => `<option value="${esc(i.id)}" ${i.id === p.institucion ? "selected" : ""}>${esc(i.nombre)}</option>`).join("")}</select>`)}
+        <div data-para="actividad">${campo("De qué área", `<select name="area">${opciones(ofrecidas("area", [p.area]), p.area ?? "", "Elegí…")}</select>`)}</div>
+        <div data-para="actividad">${campo("A quiénes está dirigida", `<input name="dirigida" maxlength="200" value="${esc(p.dirigida ?? "")}"/>`)}</div>
       </div>
+      <div class="disp warn hidden" data-capacidad role="status"></div>
       <div class="sub-titulo">Dónde</div>
       ${htmlDonde(conEspacios, susEspacios()[0]?.sede)}
       <div class="sub-titulo">Cuándo</div>
       ${htmlCuando(p, "", "Entran antes a armar")}
       <div class="opciones">
-        <label class="chk"><input type="checkbox" name="cobra_entrada" data-bool ${p.cobra_entrada ? "checked" : ""}/> Se cobra entrada</label>
+        <label class="chk"><input type="checkbox" name="cobra_entrada" data-bool ${p.cobra_entrada ? "checked" : ""}/> ${segun({ evento: "Se cobra entrada", actividad: "Se cobra cuota o inscripción" })}</label>
         <label class="chk"><input type="checkbox" name="riesgo" data-bool ${p.riesgo ? "checked" : ""}/> Hay actividades de riesgo</label>
       </div>
       <div class="form-grid" data-entrada style="margin-top:14px">
-        ${campo("Valor de la entrada ($)", `<input type="number" name="valor_entrada" min="0" step="1" value="${p.valor_entrada || ""}"/>`)}
+        ${vario("Valor de la entrada ($)", "Valor de la cuota ($)", `<input type="number" name="valor_entrada" min="0" step="1" value="${p.valor_entrada || ""}"/>`)}
       </div>
       <div class="sub-titulo">Lo que necesitan</div>
       <div class="checklist">${casillas("necesidades", catalogoNecesidades(cfg.necesidades, p.necesidades ?? []), p.necesidades ?? [])}</div>
       <div class="form-grid" style="margin-top:14px">
         ${campo("Cantidades y detalles", `<input name="necesidades_detalle" maxlength="500" value="${esc(p.necesidades_detalle ?? "")}"/>`)}
-        ${campo("Listo antes", `<input name="requisitos_previos" maxlength="500" value="${esc(p.requisitos_previos ?? "")}"/>`)}
+        <div data-para="evento">${campo("Listo antes", `<input name="requisitos_previos" maxlength="500" value="${esc(p.requisitos_previos ?? "")}"/>`)}</div>
         ${campo("Descripción", `<textarea name="descripcion" rows="2" maxlength="600">${esc(p.descripcion ?? "")}</textarea>`, "", true)}
         ${campo("Responsable", `<input name="solicitante_nombre" required minlength="2" maxlength="120" value="${esc(p.solicitante_nombre)}"/>`)}
         ${campo("Cargo", `<input name="solicitante_cargo" maxlength="120" value="${esc(p.solicitante_cargo ?? "")}"/>`)}
         ${campo("Teléfono", `<input type="tel" name="solicitante_telefono" maxlength="40" value="${esc(p.solicitante_telefono ?? "")}"/>`)}
         ${campo("Correo", `<input type="email" name="solicitante_email" maxlength="150" value="${esc(p.solicitante_email ?? "")}"/>`)}
+        <div data-para="actividad">${campo("Otra persona de contacto", `<input name="contacto2_nombre" maxlength="120" value="${esc(p.contacto2_nombre ?? "")}"/>`)}</div>
+        <div data-para="actividad">${campo("Su teléfono", `<input type="tel" name="contacto2_telefono" maxlength="40" value="${esc(p.contacto2_telefono ?? "")}"/>`)}</div>
         ${campo("Cómo llegó", `<input name="pedido_por" maxlength="120" value="${esc(p.pedido_por ?? "")}"/>`)}
       </div>
       ${p.estado === "aprobado" ? `<div class="form-grid" style="margin-top:14px">${campo("Por qué va igual", `<input name="conflicto_motivo" maxlength="500" />`, "Solo si lo cambiás a un horario que se pisa con algo confirmado.", true)}</div>` : ""}`,
@@ -686,7 +704,12 @@ import AppLayout from "../../../layouts/AppLayout.astro";
         const ver = () => f.querySelector("[data-entrada]")!.classList.toggle("hidden", !c.checked);
         c.addEventListener("change", ver);
         ver();
-        activarDondeCuando(f, { sedes: conEspacios, espacios: disponibles, previo: p, alCambiar: () => undefined });
+        const segunClase = () => mostrarSegun(f, casoDe(f));
+        f.querySelectorAll('[name="clase"]').forEach((r) => r.addEventListener("change", segunClase));
+        segunClase();
+        const revisar = avisarCapacidad(f, disponibles);
+        activarDondeCuando(f, { sedes: conEspacios, espacios: disponibles, previo: p, alCambiar: revisar });
+        revisar();
       },
       alGuardar: async (f) => {
         const v = valores(f);
@@ -695,17 +718,17 @@ import AppLayout from "../../../layouts/AppLayout.astro";
         // El motivo viaja solo si se pidió: mover algo aprobado es otra decisión.
         if (!v.conflicto_motivo) delete v.conflicto_motivo;
         disp = null;
-        await guardar({ ...v, ...lugar, espacio: lugar.espacios[0], asistentes: v.asistentes === "" ? 0 : Number(v.asistentes), valor_entrada: v.valor_entrada === "" ? 0 : Number(v.valor_entrada) }, "Evento actualizado");
+        await guardar({ ...v, ...lugar, espacio: lugar.espacios[0], asistentes: v.asistentes === "" ? 0 : Number(v.asistentes), valor_entrada: v.valor_entrada === "" ? 0 : Number(v.valor_entrada) }, "Cambios guardados");
       },
       alBorrar: esDireccion()
         ? async () => {
             await pb.collection("esp_pedidos").delete(p.id);
-            aviso("Evento eliminado");
+            aviso(`${dice().El} eliminad${dice().a}`);
             location.href = "/pedidos/";
           }
         : undefined,
-      textoBorrar: "Eliminar el evento",
-      confirmarBorrar: `¿Eliminar el evento ${codigoCorto(p.numero)}? Se borran también sus tareas y la nota adjunta, y no se puede recuperar.`,
+      textoBorrar: `Eliminar ${dice().el}`,
+      confirmarBorrar: `¿Eliminar ${dice().el} ${codigoCorto(p.numero)}? Se borran también sus tareas y la nota adjunta, y no se puede recuperar.`,
     });
   }
 
@@ -717,7 +740,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
       return await pb.send<Disponibilidad>("/api/espacios/disponibilidad", {
         method: "POST",
         body: {
-          id: p.id, espacio: p.espacio, espacios: p.espacios ?? [], usos: p.usos ?? [], fecha_desde: p.fecha_desde, fecha_hasta: p.fecha_hasta,
+          id: p.id, clase: p.clase, horarios: p.horarios ?? [], recesos: p.recesos ?? [], espacio: p.espacio, espacios: p.espacios ?? [], usos: p.usos ?? [], fecha_desde: p.fecha_desde, fecha_hasta: p.fecha_hasta,
           dias_semana: p.dias_semana ?? [], fechas: p.fechas ?? [], sin_fechas: p.sin_fechas ?? [], hora_inicio: p.hora_inicio, hora_fin: p.hora_fin,
           armado: p.armado, armado_fecha: p.armado_fecha, armado_hora_inicio: p.armado_hora_inicio, armado_hora_fin: p.armado_hora_fin,
         },
@@ -739,7 +762,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
     ]);
     const cod = codigoCorto(p.numero);
     const titulo = document.querySelector(".topbar h1");
-    if (titulo) titulo.textContent = `Evento ${cod}`;
+    if (titulo) titulo.textContent = `${dice().El} ${cod}`;
     document.title = `${cod} ${p.titulo} · Espacios`;
     zona.innerHTML = `
       <div class="ficha-cab">
@@ -851,7 +874,7 @@ import AppLayout from "../../../layouts/AppLayout.astro";
         listaUsuarios(),
       ]);
       await dibujar();
-      if (new URLSearchParams(location.search).get("nuevo")) aviso(`Evento ${codigoCorto(p.numero)} cargado`);
+      if (new URLSearchParams(location.search).get("nuevo")) aviso(`${dice().El} ${codigoCorto(p.numero)} cargad${dice().a}`);
     } catch (e) {
       const st = (e as { status?: number })?.status;
       zona.innerHTML = `<div class="card pad">${st === 404 ? "Ese evento no existe o no lo podés ver." : "No se pudo abrir el evento: " + esc(mensajeDeError(e))} <a href="/">Volver al inicio</a></div>`;

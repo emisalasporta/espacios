@@ -44,7 +44,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
             .map(([k, v]) => `${k}: «${v.antes || "vacío"}» → «${v.despues || "vacío"}»`)
             .join(" · ")
         : "";
-    const ver = h.pedido ? ` <a href="${enlace("/pedidos/ficha", { id: h.pedido })}">ver evento</a>` : "";
+    const ver = h.pedido ? ` <a href="${enlace("/pedidos/ficha", { id: h.pedido })}">ver</a>` : "";
     return `<li><div>${esc(h.resumen)}${ver}</div><div class="cuando">${esc(m.dia)} ${esc(m.hora)} · ${esc(h.quien_nombre || "Formulario público")} · ${esc(nombreSeccion(h.seccion))}</div>${
       cambios ? `<div class="cambios">${esc(cambios)}</div>` : ""
     }</li>`;

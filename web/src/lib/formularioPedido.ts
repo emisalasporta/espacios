@@ -4,14 +4,20 @@
  *   /pedidos/nuevo/  el equipo, cuando el pedido llega por otro lado
  *                    (una llamada, una nota, un pedido de una autoridad)
  *
+ * Lo primero es qué se pide: un evento o una actividad de todas las semanas.
+ * Según eso cambian los campos. El equipo, además, puede cargar una actividad
+ * ya acordada: va directo a Actividades fijas, sin evaluarla.
+ *
  * El servidor vuelve a validar todo: acá solo se ayuda a llenarlo bien y se
  * avisa en el momento si el horario está libre.
  */
-import { pb, type Disponibilidad, type Institucion, type OpcionNecesidad } from "./pocketbase";
+import { pb, type Clase, type Disponibilidad, type Institucion, type OpcionNecesidad } from "./pocketbase";
 import {
   casillas, catalogoNecesidades, codigoCorto, nombreDe, ofrecidas, opciones, CARACTERISTICAS, TIPOS_ESPACIO,
 } from "./catalogos";
-import { activarDondeCuando, consultaDisponibilidad, htmlCuando, htmlDonde, leerDondeCuando } from "./dondeCuando";
+import { activarDondeCuando, consultaDisponibilidad, htmlCuando, htmlDonde, leerDondeCuando, type DondeCuando } from "./dondeCuando";
+import { avisarCapacidad, casoDe, mostrarSegun, segun } from "./clase";
+import { sumarDias } from "./alertas";
 import { diaCorto, enLista } from "./mensajes";
 import { esc, mensajeDeError } from "./ui";
 
@@ -33,7 +39,14 @@ export type DatosFormulario = {
   espacios: EspacioPublico[];
   necesidades: OpcionNecesidad[];
   condiciones?: string;
+  /** Si los correos automáticos están andando: solo entonces se prometen. */
+  correo?: boolean;
   instituciones?: Institucion[];
+  /** Con qué arranca: lo que venía eligiendo quien abre el formulario. */
+  clase?: Clase;
+  /** Puede cargar actividades ya acordadas (el equipo, no la mesa). */
+  directa?: boolean;
+  destino?: "evaluar" | "directa";
 };
 export type Modo = "publico" | "equipo";
 
@@ -45,6 +58,11 @@ export function cuerpoDelFormulario(form: HTMLFormElement): Record<string, unkno
   const cuerpo: Record<string, unknown> = {
     institucion_nombre: t("institucion_nombre"),
     institucion_tipo: t("institucion_tipo"),
+    disciplina: t("disciplina"),
+    area: t("area"),
+    dirigida: t("dirigida"),
+    contacto2_nombre: t("contacto2_nombre"),
+    contacto2_telefono: t("contacto2_telefono"),
     solicitante_nombre: t("solicitante_nombre"),
     solicitante_telefono: t("solicitante_telefono"),
     solicitante_email: t("solicitante_email"),
@@ -70,8 +88,25 @@ export function cuerpoDelFormulario(form: HTMLFormElement): Record<string, unkno
   return cuerpo;
 }
 
+/** Lo mismo, como lo guarda Actividades fijas (para lo que ya está acordado). */
+export function cuerpoDeActividad(form: HTMLFormElement, institucion = ""): Record<string, unknown> {
+  const c = cuerpoDelFormulario(form);
+  return {
+    nombre: c.titulo, institucion, activa: true,
+    responsable_nombre: c.solicitante_nombre, responsable_telefono: c.solicitante_telefono, responsable_email: c.solicitante_email,
+    ...semanaDeActividad(leerDondeCuando(form)),
+    ...Object.fromEntries(["disciplina", "area", "dirigida", "contacto2_nombre", "contacto2_telefono", "cobra_entrada", "necesidades", "necesidades_detalle", "descripcion"].map((k) => [k, c[k]])),
+    asistentes: c.asistentes || 0, valor_entrada: c.valor_entrada || 0,
+  };
+}
+
+export function semanaDeActividad(l: DondeCuando): Record<string, unknown> {
+  const { espacios, usos, horarios, recesos, hora_inicio, hora_fin } = l;
+  return { espacios, usos, horarios, recesos, hora_inicio, hora_fin, dias: l.dias_semana, desde: l.fecha_desde, hasta: l.fecha_hasta };
+}
+
 /** Caja con el resultado de la consulta de disponibilidad. */
-export function cajaDisponibilidad(d: Disponibilidad, modo: Modo): string {
+export function cajaDisponibilidad(d: Disponibilidad, modo: Modo, directa = false): string {
   const tono = d.estado === "libre" ? "good" : d.estado === "condicionada" ? "warn" : "bad";
   const titulo =
     d.estado === "libre" ? "Figura libre" : d.estado === "condicionada" ? "Ese horario ya tiene algo" : "Fecha reservada por la Secretaría";
@@ -84,7 +119,7 @@ export function cajaDisponibilidad(d: Disponibilidad, modo: Modo): string {
       .map((c) => `<li><b>${esc(c.nombre)}:</b> ${esc(enLista([...c.fechas.slice(0, 6).map(diaCorto), ...(c.fechas.length > 6 ? [`${c.fechas.length - 6} días más`] : [])]))}</li>`)
       .join("")}</ul>`;
   }
-  if (!d.anticipacion_ok && d.dias_faltan >= 0) {
+  if (!directa && !d.anticipacion_ok && d.dias_faltan >= 0) {
     html += `<p class="disp-nota">Faltan ${d.dias_faltan} días y se pide con ${d.dias_anticipacion} de anticipación. ${
       modo === "publico" ? "Podés mandarlo igual, pero puede que no lleguemos a evaluarlo." : "Se puede cargar igual."
     }</p>`;
@@ -93,7 +128,7 @@ export function cajaDisponibilidad(d: Disponibilidad, modo: Modo): string {
     html += `<ul class="disp-lista">${d.conflictos
       .slice(0, 12)
       .map((c) => {
-        const que = c.tipo === "actividad" ? "Actividad" : c.tipo === "bloqueo" ? "Bloqueo" : `Evento ${codigoCorto(c.extra?.numero)}`;
+        const que = c.tipo === "actividad" ? "Actividad" : c.tipo === "bloqueo" ? "Bloqueo" : `${c.extra?.clase === "actividad" ? "Actividad" : "Evento"} ${codigoCorto(c.extra?.numero)}`;
         const quien = c.extra?.responsable_nombre || c.extra?.institucion || "";
         const donde = d.cuales && new Set(d.cuales.map((x) => x.espacio)).size > 1 ? d.cuales.find((x) => x.espacio === c.espacio)?.nombre : "";
         return `<li><b>${esc(que)}:</b> ${esc(c.titulo)}${donde ? ` · ${esc(donde)}` : ""} · ${esc(c.fecha.slice(8, 10))}/${esc(c.fecha.slice(5, 7))} ${esc(c.desde)}–${esc(
@@ -130,55 +165,80 @@ export function htmlFormulario(datos: DatosFormulario, modo: Modo): string {
       ${campo("Institución", `<input name="institucion_nombre" required minlength="2" maxlength="150" autocomplete="organization" />`, "Si es a título personal, poné tu nombre.")}
       ${campo("Tipo", `<select name="institucion_tipo" required>${opciones(ofrecidas("tipo_institucion"), "", "Elegí…")}</select>`)}`;
 
+  const inicial = datos.clase ?? "evento";
+  const opcion = (nombre: string, valor: string, elegido: boolean, titulo: string, ayuda: string) =>
+    `<label class="chk opcion"><input type="radio" name="${nombre}" value="${valor}" ${elegido ? "checked" : ""}/> <span><b>${titulo}</b><small>${ayuda}</small></span></label>`;
+
   return `
   <fieldset class="bloque">
-    <legend><span class="num">1</span> Dónde</legend>
+    <legend><span class="num">1</span> ${equipo ? "Qué es" : "Qué querés pedir"}</legend>
+    <div class="opciones dos" role="radiogroup" aria-label="Qué es">
+      ${opcion("clase", "evento", inicial === "evento", "Un evento", "Tiene fecha: un torneo, una muestra, una charla.")}
+      ${opcion("clase", "actividad", inicial === "actividad", "Una actividad", "Se hace todas las semanas: una escuelita, un entrenamiento.")}
+    </div>
+    ${
+      equipo && datos.directa
+        ? `<div data-para="actividad"><div class="opciones dos" role="radiogroup" aria-label="Cómo entra">
+      ${opcion("destino", "evaluar", datos.destino !== "directa", "La piden", "Entra para evaluarla, como un evento.")}
+      ${opcion("destino", "directa", datos.destino === "directa", "Ya está acordada", "De la Secretaría o de un instituto. Va directo a Actividades fijas.")}
+    </div></div>`
+        : ""
+    }
+  </fieldset>
+
+  <fieldset class="bloque">
+    <legend><span class="num">2</span> Dónde</legend>
     ${htmlDonde(datos.sedes)}
     <div class="espacio-info hidden" data-espacio-info></div>
   </fieldset>
 
   <fieldset class="bloque">
-    <legend><span class="num">2</span> Cuándo</legend>
+    <legend><span class="num">3</span> Cuándo</legend>
     ${htmlCuando({}, datos.hoy, "Necesitamos entrar antes a armar")}
     <div data-disponibilidad aria-live="polite"></div>
   </fieldset>
 
   <fieldset class="bloque">
-    <legend><span class="num">3</span> Qué van a hacer</legend>
+    <legend><span class="num">4</span> Qué van a hacer</legend>
     <div class="form-grid">
-      ${campo("Nombre del evento", `<input name="titulo" required minlength="2" maxlength="150" />`, "", "ancho")}
-      ${campo("Tipo de actividad", `<select name="tipo_evento" required>${opciones(ofrecidas("tipo_evento"), "", "Elegí…")}</select>`)}
-      ${campo("Cuántas personas esperan", `<input type="number" name="asistentes" required min="1" max="100000" step="1" inputmode="numeric" />`)}
+      ${campo(segun({ evento: "Nombre del evento", actividad: "Nombre de la actividad" }), `<input name="titulo" required minlength="2" maxlength="150" />`, "", "ancho")}
+      <div data-para="evento">${campo("Tipo de evento", `<select name="tipo_evento" required>${opciones(ofrecidas("tipo_evento"), "", "Elegí…")}</select>`)}</div>
+      <div data-para="actividad">${campo("Disciplina", `<select name="disciplina" required>${opciones(ofrecidas("disciplina"), "", "Elegí…")}</select>`)}</div>
+      ${campo(segun({ evento: "Cuántas personas esperan", actividad: "Cuántas personas van" }), `<input type="number" name="asistentes" required min="1" max="100000" step="1" inputmode="numeric" />`)}
+      <div data-para="actividad">${campo("A quiénes está dirigida", `<input name="dirigida" maxlength="200" placeholder="Ej.: de 6 a 12 años, adultos mayores" />`, "Opcional.")}</div>
+      ${equipo ? `<div data-para="actividad">${campo("De qué área", `<select name="area">${opciones(ofrecidas("area"), "", "Elegí…")}</select>`, "Opcional.")}</div>` : ""}
       ${campo("Contanos un poco más", `<textarea name="descripcion" maxlength="600" rows="2"></textarea>`, "Opcional.", "ancho")}
     </div>
     <div class="disp warn hidden" data-capacidad role="status"></div>
     <div class="opciones">
-      <label class="chk"><input type="checkbox" name="cobra_entrada" value="si" /> Se cobra entrada o inscripción</label>
-      <label class="chk"><input type="checkbox" name="riesgo" value="si" /> Hay actividades de riesgo</label>
+      <label class="chk"><input type="checkbox" name="cobra_entrada" value="si" /> ${segun({ evento: "Se cobra entrada o inscripción", actividad: "Se cobra cuota o inscripción" })}</label>
+      <div data-para="evaluar"><label class="chk"><input type="checkbox" name="riesgo" value="si" /> Hay actividades de riesgo</label></div>
     </div>
     <div class="form-grid hidden" data-entrada>
-      ${campo("Valor de la entrada ($)", `<input type="number" name="valor_entrada" min="0" step="1" inputmode="numeric" />`)}
+      ${campo(segun({ evento: "Valor de la entrada ($)", actividad: "Valor de la cuota ($)" }), `<input type="number" name="valor_entrada" min="0" step="1" inputmode="numeric" />`)}
     </div>
-    <p class="nota hidden" data-riesgo>Acrobacia aérea, trabajo en altura, vehículos y similares. Necesitan un seguro propio, además del de espectadores.</p>
+    <div data-para="evaluar"><p class="nota hidden" data-riesgo>Acrobacia aérea, trabajo en altura, vehículos y similares. Necesitan un seguro propio.</p></div>
     <div class="sub-titulo">Qué necesitan</div>
     <div class="checklist">${casillas("necesidades", catalogoNecesidades(datos.necesidades))}</div>
     <div class="form-grid" style="margin-top:14px">
       ${campo("Cantidades y detalles", `<input name="necesidades_detalle" maxlength="500" placeholder="Ej.: 80 sillas y 2 mesas largas" />`, "Opcional.")}
-      ${campo("Algo que tenga que estar listo antes", `<input name="requisitos_previos" maxlength="500" placeholder="Ej.: probar el sonido el día anterior" />`, "Opcional.")}
+      <div data-para="evento">${campo("Algo que tenga que estar listo antes", `<input name="requisitos_previos" maxlength="500" placeholder="Ej.: probar el sonido el día anterior" />`, "Opcional.")}</div>
     </div>
   </fieldset>
 
   <fieldset class="bloque">
-    <legend><span class="num">4</span> ${equipo ? "Quién lo pide" : "Quiénes son"}</legend>
+    <legend><span class="num">5</span> ${equipo ? segun({ evento: "Quién lo pide", actividad: "Quién la pide", directa: "Quién está a cargo" }) : "Quiénes son"}</legend>
     <div class="form-grid">
       ${institucion}
-      ${campo("Responsable", `<input name="solicitante_nombre" required minlength="2" maxlength="120" autocomplete="name" />`)}
-      ${campo("Cargo", `<input name="solicitante_cargo" maxlength="120" />`, "Opcional.")}
+      ${campo(segun({ evento: "Responsable", actividad: "Responsable", directa: "Profe o encargado" }), `<input name="solicitante_nombre" required minlength="2" maxlength="120" autocomplete="name" />`)}
+      <div data-para="evaluar">${campo("Cargo", `<input name="solicitante_cargo" maxlength="120" />`, "Opcional.")}</div>
       ${campo("Teléfono", `<input type="tel" name="solicitante_telefono" required maxlength="40" autocomplete="tel" placeholder="Con código de área" />`)}
-      ${campo("Correo", `<input type="email" name="solicitante_email" maxlength="150" autocomplete="email" />`, equipo ? "Opcional. Si lo tiene, ahí le llegan los avisos." : "Opcional. Si lo dejás, ahí te llegan los avisos.")}
-      ${equipo ? campo("Cuándo llegó la nota", `<input type="date" name="recibido_el" value="${esc(datos.hoy)}" max="${esc(datos.hoy)}" />`, "De ahí corren los plazos.") : ""}
-      ${equipo ? campo("Cómo llegó", `<input name="pedido_por" maxlength="120" placeholder="Ej.: nota en mesa de entrada, lo pidió el secretario" />`, "Opcional. Queda anotado.") : ""}
-      ${equipo ? campo("Nota en papel", `<input type="file" name="nota" accept="application/pdf,image/jpeg,image/png,image/webp" multiple />`, "Una foto o el escaneo, hasta 5 archivos.") : ""}
+      ${campo("Correo", `<input type="email" name="solicitante_email" maxlength="150" autocomplete="email" />`, equipo ? `Opcional.${datos.correo ? " Si lo tiene, ahí le llegan los avisos." : ""}` : datos.correo ? "Opcional. Si lo dejás, ahí te llegan los avisos." : "Opcional. Te avisamos por teléfono o por WhatsApp.")}
+      <div data-para="actividad">${campo("Otra persona de contacto", `<input name="contacto2_nombre" maxlength="120" />`, "Opcional.")}</div>
+      <div data-para="actividad">${campo("Su teléfono", `<input type="tel" name="contacto2_telefono" maxlength="40" />`, "Opcional.")}</div>
+      ${equipo ? `<div data-para="evaluar">${campo("Cuándo llegó la nota", `<input type="date" name="recibido_el" value="${esc(datos.hoy)}" max="${esc(datos.hoy)}" />`, "De ahí corren los plazos.")}</div>` : ""}
+      ${equipo ? `<div data-para="evaluar">${campo("Cómo llegó", `<input name="pedido_por" maxlength="120" placeholder="Ej.: nota en mesa de entrada, lo pidió el secretario" />`, "Opcional. Queda anotado.")}</div>` : ""}
+      ${equipo ? `<div data-para="evaluar">${campo("Nota en papel", `<input type="file" name="nota" accept="application/pdf,image/jpeg,image/png,image/webp" multiple />`, "Una foto o el escaneo, hasta 5 archivos.")}</div>` : ""}
     </div>
     <div data-antecedentes></div>
     ${equipo ? "" : `<div class="trampa" aria-hidden="true"><label>No completar <input name="sitio_web" tabindex="-1" autocomplete="off" /></label></div>`}
@@ -205,23 +265,11 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
   const info = form.querySelector<HTMLElement>("[data-espacio-info]")!;
   const caja = form.querySelector<HTMLElement>("[data-disponibilidad]")!;
 
-  const avisoCapacidad = form.querySelector<HTMLElement>("[data-capacidad]")!;
-  const personas = form.elements.namedItem("asistentes") as HTMLInputElement;
   const elegidos = () => {
     const ids = new FormData(form).getAll("espacios").map(String);
     return datos.espacios.filter((e) => ids.includes(e.id));
   };
-  const revisarCapacidad = () => {
-    const l = elegidos();
-    // Entre varios se suman los lugares, si todos tienen su capacidad cargada.
-    const cabe = l.length && l.every((e) => e.capacidad) ? l.reduce((t, e) => t + e.capacidad!, 0) : 0;
-    const pasa = !!cabe && Number(personas.value) > cabe;
-    avisoCapacidad.classList.toggle("hidden", !pasa);
-    avisoCapacidad.innerHTML = pasa
-      ? `<p>${l.length > 1 ? `Entre todos, esos espacios son para ${cabe} personas.` : `Ese espacio es para ${cabe} personas.`} Se puede pedir igual, pero hay que evaluarlo.</p>`
-      : "";
-  };
-  personas.addEventListener("input", revisarCapacidad);
+  const revisarCapacidad = avisarCapacidad(form, datos.espacios);
   const mostrarInfo = () => {
     revisarCapacidad();
     const l = elegidos();
@@ -244,6 +292,15 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
     c.addEventListener("change", aplicar);
     aplicar();
   };
+  /* Lo que cambia entre un evento, una actividad pedida y una ya acordada. */
+  const segunCaso = () => {
+    mostrarSegun(form, casoDe(form));
+    pedirInstitucion();
+  };
+  let pedirInstitucion = () => {};
+  form.addEventListener("change", (ev) => {
+    if (["clase", "destino"].includes((ev.target as HTMLInputElement).name)) segunCaso();
+  });
   alternar("cobra_entrada", "[data-entrada]");
   alternar("riesgo", "[data-riesgo]");
 
@@ -252,13 +309,18 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
     const nombre = form.elements.namedItem("institucion_nombre") as HTMLInputElement;
     const id = form.elements.namedItem("institucion") as HTMLInputElement;
     const tipo = form.elements.namedItem("institucion_tipo") as HTMLSelectElement;
-    nombre.addEventListener("input", () => {
+    pedirInstitucion = () => {
       const clave = normalizar(nombre.value);
       const hallada = (datos.instituciones ?? []).find((i) => normalizar(i.nombre) === clave);
+      const { directa } = casoDe(form);
       id.value = hallada?.id ?? "";
       if (hallada?.tipo) tipo.value = hallada.tipo;
-      tipo.required = !hallada;
-    });
+      // Una actividad de la propia Secretaría no lleva institución.
+      nombre.required = !directa;
+      nombre.placeholder = directa ? "Vacío: es de la Secretaría" : "Elegí de la lista o escribí una nueva";
+      tipo.required = !hallada && (!directa || !!clave);
+    };
+    nombre.addEventListener("input", () => pedirInstitucion());
   }
 
   let reloj = 0;
@@ -266,7 +328,15 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
   function consultar() {
     window.clearTimeout(reloj);
     reloj = window.setTimeout(async () => {
-      const q = consultaDisponibilidad(leerDondeCuando(form));
+      const { directa } = casoDe(form);
+      const pedido = leerDondeCuando(form);
+      if (directa) {
+        // Sin fechas o desde antes: se mira de hoy en adelante, hasta seis meses.
+        if (pedido.fecha_desde < datos.hoy) pedido.fecha_desde = datos.hoy;
+        const tope = sumarDias(pedido.fecha_desde, 180);
+        if (!pedido.fecha_hasta || pedido.fecha_hasta > tope) pedido.fecha_hasta = tope;
+      }
+      const q = consultaDisponibilidad(pedido);
       if (!q) {
         caja.innerHTML = "";
         ultima = "";
@@ -278,12 +348,13 @@ export function activarFormulario(form: HTMLFormElement, datos: DatosFormulario,
       caja.innerHTML = `<div class="disp neutral"><p>Fijándonos si está libre…</p></div>`;
       try {
         const d = await pb.send<Disponibilidad>("/api/espacios/disponibilidad", { method: "POST", body: q });
-        if (clave === ultima) caja.innerHTML = cajaDisponibilidad(d, modo);
+        if (clave === ultima) caja.innerHTML = cajaDisponibilidad(d, modo, directa);
       } catch (e) {
         if (clave === ultima) caja.innerHTML = `<div class="disp bad"><p>${esc(mensajeDeError(e))}</p></div>`;
       }
     }, 350);
   }
+  segunCaso();
   activarDondeCuando(form, {
     sedes: datos.sedes,
     espacios: datos.espacios,

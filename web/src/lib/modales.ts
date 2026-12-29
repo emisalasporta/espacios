@@ -2,10 +2,15 @@
  * Las ventanas para cargar y editar que se usan desde más de una pantalla:
  * sede, espacio, actividad fija, necesidad y tarea.
  */
-import { pb, type Actividad, type Espacio, type Necesidad, type Pedido, type Sede, type Tarea, type Usuario } from "./pocketbase";
-import { DIAS, ESTADOS_TAREA, PRIORIDADES, casillas, codigoCorto, ofrecidas, opciones, opcionesHora } from "./catalogos";
+import { pb, type Actividad, type Espacio, type Institucion, type Necesidad, type Pedido, type Sede, type Tarea, type Usuario } from "./pocketbase";
+import { AREAS, DISCIPLINAS, ESTADOS_TAREA, PRIORIDADES, casillas, catalogoNecesidades, codigoCorto, nombreDe, ofrecidas, opciones } from "./catalogos";
+import { avisarCapacidad } from "./clase";
+import { configuracion, listaEspacios, listaSedes } from "./datos";
+import { activarDondeCuando, htmlCuando, htmlDonde, leerDondeCuando } from "./dondeCuando";
+import { semanaDeActividad } from "./formularioPedido";
+import { horarioDeActividad } from "./mensajes";
 import { abrirModal, campo, valores } from "./modal";
-import { aviso, enlace, esc } from "./ui";
+import { aviso, enlace, esc, fecha } from "./ui";
 
 const num = (v: unknown) => (v === "" || v === undefined ? 0 : Number(v));
 type Despues = () => Promise<void> | void;
@@ -100,46 +105,92 @@ export function modalEspacio(o: { espacio?: Espacio; sede?: string; sedes: Sede[
   });
 }
 
-/** `espacios`: dónde puede cargarla esta persona. Con uno solo no se pregunta. */
-export function modalActividad(o: { actividad?: Actividad; espacios: Espacio[]; espacio?: string; despues: Despues }): void {
+/**
+ * Una actividad fija, con todos sus datos. Lo indispensable a la vista; lo
+ * demás, en «Más datos». `espacios`: dónde puede cargarla esta persona.
+ * La que salió de un pedido se cambia desde el pedido: se abre su ficha.
+ */
+export async function modalActividad(o: { actividad?: Actividad; espacios: Espacio[]; espacio?: string; despues: Despues }): Promise<void> {
   const a = o.actividad;
-  const elegido = a?.espacio ?? o.espacio ?? "";
-  const lugar =
-    o.espacios.length === 1
-      ? `<input type="hidden" name="espacio" value="${esc(o.espacios[0].id)}"/>`
-      : campo(
-          "Espacio",
-          `<select name="espacio" required><option value="">Elegí…</option>${o.espacios
-            .map((e) => `<option value="${esc(e.id)}" ${e.id === elegido ? "selected" : ""}>${esc(e.nombre)}${e.expand?.sede ? ` · ${esc(e.expand.sede.nombre)}` : ""}</option>`)
-            .join("")}</select>`,
-          "",
-          true,
-        );
+  if (a?.pedido) {
+    location.href = enlace("/pedidos/ficha", { id: a.pedido });
+    return;
+  }
+  const [cfg, sedes, todos, instituciones] = await Promise.all([
+    configuracion(), listaSedes(), listaEspacios(),
+    pb.collection("esp_instituciones").getFullList<Institucion>({ sort: "nombre", fields: "id,nombre", requestKey: null }),
+  ]);
+  const suyos = a ? espaciosDe(a) : o.espacio ? [o.espacio] : [];
+  const disponibles = todos.filter((e) => o.espacios.some((x) => x.id === e.id) || suyos.includes(e.id));
+  const conEspacios = sedes.filter((s) => disponibles.some((e) => e.sede === s.id));
+  const previo = a
+    ? { ...a, espacios: suyos, dias_semana: a.dias, fecha_desde: a.desde ?? "", fecha_hasta: a.hasta ?? "" }
+    : { espacios: suyos, fecha_desde: "", fecha_hasta: "", hora_inicio: "", hora_fin: "" };
+  // A lo que se cargó sin encargado no se le exige completarlo ahora.
+  const pide = !a || a.responsable_nombre ? "required" : "";
+  const pideTel = !a || a.responsable_telefono ? "required" : "";
+  const nec = catalogoNecesidades(cfg.necesidades, a?.necesidades ?? []);
+  const conMas = !!a && !!(a.institucion || a.responsable_email || a.contacto2_nombre || a.dirigida || a.asistentes || a.necesidades?.length || a.necesidades_detalle || a.cobra_entrada || a.descripcion);
   abrirModal({
     titulo: a ? "Editar actividad fija" : "Nueva actividad fija",
-    cuerpo: `<div class="form-grid">
-        ${lugar}
-        ${campo("Nombre", `<input name="nombre" required minlength="2" maxlength="120" value="${esc(a?.nombre ?? "")}" placeholder="Ej.: Escuela de vóley"/>`)}
+    cuerpo: `<input type="hidden" name="clase" value="actividad"/><input type="hidden" name="destino" value="directa"/>
+      <div class="form-grid">
+        ${campo("Nombre", `<input name="nombre" required minlength="2" maxlength="150" value="${esc(a?.nombre ?? "")}" placeholder="Ej.: Escuela de vóley"/>`, "", true)}
+        ${campo("Disciplina", `<select name="disciplina">${opciones(ofrecidas("disciplina", [a?.disciplina]), a?.disciplina ?? "", "Elegí…")}</select>`)}
         ${campo("De qué área", `<select name="area">${opciones(ofrecidas("area", [a?.area]), a?.area ?? "", "Elegí…")}</select>`)}
-        ${campo("Desde", `<select name="hora_inicio" required>${opcionesHora(a?.hora_inicio)}</select>`)}
-        ${campo("Hasta", `<select name="hora_fin" required>${opcionesHora(a?.hora_fin)}</select>`)}
       </div>
-      <div class="sub-titulo">Qué días</div>
-      <div class="checklist">${casillas("dias", DIAS, a?.dias ?? [])}</div>
-      <div class="form-grid" style="margin-top:14px">
-        ${campo("Empieza el", `<input type="date" name="desde" value="${esc(a?.desde ?? "")}"/>`, "Vacío: ya está funcionando.")}
-        ${campo("Termina el", `<input type="date" name="hasta" value="${esc(a?.hasta ?? "")}"/>`, "Vacío: sin fecha de fin.")}
-        ${campo("Profe o encargado", `<input name="responsable_nombre" maxlength="120" value="${esc(a?.responsable_nombre ?? "")}"/>`)}
-        ${campo("Su teléfono", `<input type="tel" name="responsable_telefono" maxlength="40" value="${esc(a?.responsable_telefono ?? "")}"/>`, "Para avisarle si un evento la suspende.")}
+      <div class="sub-titulo">Dónde</div>
+      ${htmlDonde(conEspacios, disponibles.find((e) => e.id === suyos[0])?.sede)}
+      <div class="sub-titulo">Cuándo</div>
+      ${htmlCuando(previo, "", "")}
+      <div class="sub-titulo">Quién está a cargo</div>
+      <div class="form-grid">
+        ${campo("Profe o encargado", `<input name="responsable_nombre" ${pide} minlength="2" maxlength="120" value="${esc(a?.responsable_nombre ?? "")}"/>`)}
+        ${campo("Teléfono", `<input type="tel" name="responsable_telefono" ${pideTel} maxlength="40" value="${esc(a?.responsable_telefono ?? "")}"/>`, "Para avisarle si un evento la suspende.")}
       </div>
+      <details class="mas-datos" ${conMas ? "open" : ""}><summary>Más datos (opcional)</summary>
+        <div class="form-grid">
+          ${campo("Institución", `<select name="institucion"><option value="">Es de la Secretaría</option>${instituciones.map((i) => `<option value="${esc(i.id)}" ${i.id === a?.institucion ? "selected" : ""}>${esc(i.nombre)}</option>`).join("")}</select>`, "Si la da un instituto u otra institución.")}
+          ${campo("Correo del encargado", `<input type="email" name="responsable_email" maxlength="150" value="${esc(a?.responsable_email ?? "")}"/>`)}
+          ${campo("Otra persona de contacto", `<input name="contacto2_nombre" maxlength="120" value="${esc(a?.contacto2_nombre ?? "")}"/>`)}
+          ${campo("Su teléfono", `<input type="tel" name="contacto2_telefono" maxlength="40" value="${esc(a?.contacto2_telefono ?? "")}"/>`)}
+          ${campo("A quiénes está dirigida", `<input name="dirigida" maxlength="200" value="${esc(a?.dirigida ?? "")}" placeholder="Ej.: de 6 a 12 años"/>`)}
+          ${campo("Cuántas personas van", `<input type="number" name="asistentes" min="1" max="100000" step="1" value="${a?.asistentes || ""}"/>`)}
+        </div>
+        <div class="disp warn hidden" data-capacidad role="status"></div>
+        <div class="opciones"><label class="chk"><input type="checkbox" name="cobra_entrada" data-bool ${a?.cobra_entrada ? "checked" : ""}/> Se cobra cuota o inscripción</label></div>
+        <div class="form-grid" data-cuota>${campo("Valor de la cuota ($)", `<input type="number" name="valor_entrada" min="0" step="1" value="${a?.valor_entrada || ""}"/>`)}</div>
+        <div class="sub-titulo">Qué necesitan de la sede</div>
+        <div class="checklist">${casillas("necesidades", nec, a?.necesidades ?? [])}</div>
+        <div class="form-grid" style="margin-top:14px">
+          ${campo("Cantidades y detalles", `<input name="necesidades_detalle" maxlength="500" value="${esc(a?.necesidades_detalle ?? "")}"/>`, "", true)}
+          ${campo("Observaciones", `<textarea name="descripcion" rows="2" maxlength="1000">${esc(a?.descripcion ?? "")}</textarea>`, "", true)}
+        </div>
+      </details>
       <label class="chk"><input type="checkbox" name="activa" data-bool ${!a || a.activa ? "checked" : ""}/> Activa</label>`,
+    alAbrir: (f) => {
+      const cobra = f.elements.namedItem("cobra_entrada") as HTMLInputElement;
+      const ver = () => f.querySelector("[data-cuota]")!.classList.toggle("hidden", !cobra.checked);
+      cobra.addEventListener("change", ver);
+      ver();
+      const revisar = avisarCapacidad(f, disponibles);
+      activarDondeCuando(f, { sedes: conEspacios, espacios: disponibles, previo, alCambiar: revisar });
+      revisar();
+    },
     alGuardar: async (f) => {
       const v = valores(f);
-      if (!(v.dias as string[]).length) throw new Error("Marcá al menos un día.");
-      if (String(v.hora_fin) <= String(v.hora_inicio)) throw new Error("La hora de fin tiene que ser después de la de inicio.");
-      if (v.desde && v.hasta && String(v.hasta) < String(v.desde)) throw new Error("La fecha de fin no puede ser antes de la de inicio.");
-      if (a) await pb.collection("esp_actividades").update(a.id, v);
-      else await pb.collection("esp_actividades").create(v);
+      const lugar = leerDondeCuando(f);
+      if (!lugar.dias_semana.length) throw new Error("Marcá al menos un día.");
+      const datos = {
+        ...Object.fromEntries(
+          ["nombre", "disciplina", "area", "responsable_nombre", "responsable_telefono", "institucion", "responsable_email", "contacto2_nombre", "contacto2_telefono", "dirigida", "cobra_entrada", "necesidades", "necesidades_detalle", "descripcion", "activa"].map((k) => [k, v[k]]),
+        ),
+        ...semanaDeActividad(lugar),
+        asistentes: num(v.asistentes),
+        valor_entrada: num(v.valor_entrada),
+      };
+      if (a) await pb.collection("esp_actividades").update(a.id, datos);
+      else await pb.collection("esp_actividades").create(datos);
       aviso("Actividad guardada");
       await o.despues();
     },
@@ -153,6 +204,21 @@ export function modalActividad(o: { actividad?: Actividad; espacios: Espacio[]; 
     textoBorrar: "Eliminar",
     confirmarBorrar: "¿Eliminar esta actividad fija? Si solo se pausa, conviene destildar «Activa».",
   });
+}
+
+const espaciosDe = (a: Pick<Actividad, "espacio" | "espacios">) => (a.espacios?.length ? a.espacios : [a.espacio]);
+
+/** Cómo se ve en una lista: cuándo, quién la da y hasta cuándo. */
+export function filaActividad(a: Actividad, hoy: string, tocable: boolean): string {
+  const terminada = !!a.hasta && a.hasta < hoy;
+  const enReceso = a.recesos?.find((r) => hoy >= r.desde && hoy <= r.hasta);
+  const cuerpo = `<span class="txt"><b>${esc(a.nombre)}</b><span>${esc(horarioDeActividad(a))}</span><span>${esc(
+    [a.expand?.institucion?.nombre, a.responsable_nombre, a.asistentes ? `${a.asistentes} personas` : "", a.dirigida, a.desde && a.desde > hoy ? `desde el ${fecha(a.desde)}` : "", a.hasta ? `hasta el ${fecha(a.hasta)}` : ""].filter(Boolean).join(" · "),
+  )}</span></span>
+    <span class="lado">${
+      !a.activa ? `<span class="pill neutral">Pausada</span>` : terminada ? `<span class="pill neutral">Terminó</span>` : enReceso ? `<span class="pill neutral">En receso hasta el ${esc(fecha(enReceso.hasta))}</span>` : a.disciplina ? `<span class="pill info">${esc(nombreDe(DISCIPLINAS, a.disciplina))}</span>` : a.area ? `<span class="pill info">${esc(nombreDe(AREAS, a.area))}</span>` : ""
+    }</span>`;
+  return tocable ? `<button type="button" class="fila boton" data-act="${esc(a.id)}">${cuerpo}</button>` : `<div class="fila">${cuerpo}</div>`;
 }
 
 export function modalNecesidad(o: { necesidad?: Necesidad; sedes: Sede[]; sede?: string; central: boolean; borrar: boolean; despues: Despues }): void {

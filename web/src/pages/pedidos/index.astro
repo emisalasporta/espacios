@@ -2,12 +2,13 @@
 import AppLayout from "../../layouts/AppLayout.astro";
 ---
 
-<AppLayout titulo="Eventos" subtitulo="Lo que piden las instituciones">
+<AppLayout titulo="Eventos" subtitulo="Lo que piden las instituciones: eventos y actividades">
   <div class="toolbar">
     <label class="field" style="flex:1;min-width:200px"><input type="search" id="buscar" placeholder="Buscar por código, evento, institución o contacto" /></label>
     <label class="field"><select id="espacio"><option value="">Todos los espacios</option></select></label>
+    <label class="field"><select id="clase" aria-label="Qué es"><option value="">Eventos y actividades</option><option value="evento">Solo eventos</option><option value="actividad">Solo actividades</option></select></label>
     <label class="field"><select id="periodo"><option value="futuro">Desde hoy en adelante</option><option value="todo">También los pasados</option></select></label>
-    <a class="btn btn-primary" href="/pedidos/nuevo/" data-solo="carga">Cargar un evento</a>
+    <a class="btn btn-primary" href="/pedidos/nuevo/" data-solo="carga">Cargar evento o actividad</a>
   </div>
   <div class="filtros" id="filtros"></div>
   <div class="card"><div class="filas" id="lista"><div class="vacio">Cargando…</div></div></div>
@@ -28,10 +29,12 @@ import AppLayout from "../../layouts/AppLayout.astro";
   const filtros = $("filtros");
   const buscar = $<HTMLInputElement>("buscar");
   const selEspacio = $<HTMLSelectElement>("espacio");
+  const selClase = $<HTMLSelectElement>("clase");
   const selPeriodo = $<HTMLSelectElement>("periodo");
   const botonMas = $<HTMLButtonElement>("mas");
 
   const params = new URLSearchParams(location.search);
+  if (params.get("clase")) selClase.value = params.get("clase")!;
   let grupo = params.get("estado") ?? "abiertos";
   let pagina = 1;
   const GRUPOS: Record<string, { nombre: string; estados: EstadoPedido[] }> = {
@@ -48,6 +51,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     // Al buscar se mira todo: también lo cerrado y lo que ya pasó.
     if (selPeriodo.value === "futuro" && !buscado) partes.push(pb.filter("(fecha_hasta >= {:hoy} || estado = 'finalizado')", { hoy }));
     if (selEspacio.value) partes.push(pb.filter("espacios.id ?= {:e}", { e: selEspacio.value }));
+    if (selClase.value) partes.push(pb.filter("clase = {:c}", { c: selClase.value }));
     const q = buscado;
     if (q) {
       const n = Number(q.replace(/\D/g, ""));
@@ -79,7 +83,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     filtros.querySelectorAll<HTMLButtonElement>("button").forEach((b) =>
       b.addEventListener("click", () => {
         grupo = b.dataset.g!;
-        history.replaceState(null, "", enlace("/pedidos", { estado: grupo === "abiertos" ? undefined : grupo }));
+        history.replaceState(null, "", enlace("/pedidos", { estado: grupo === "abiertos" ? undefined : grupo, clase: selClase.value || undefined }));
         cargar(true);
       }),
     );
@@ -107,11 +111,11 @@ import AppLayout from "../../layouts/AppLayout.astro";
           ].filter(Boolean).slice(0, 2).join("");
           return `<a class="fila" href="${enlace("/pedidos/ficha", { id: p.id })}">
             <span class="n">${codigoCorto(p.numero)}</span>
-            <span class="txt"><b>${esc(p.titulo)}</b><span>${esc(p.institucion_nombre)} · ${esc(nombreEspacios(espacios, p))}</span><span>${esc(cuandoCorto(p))}</span></span>
+            <span class="txt"><b>${esc(p.titulo)}${p.clase === "actividad" ? ` <span class="pill info">Actividad</span>` : ""}</b><span>${esc(p.institucion_nombre)} · ${esc(nombreEspacios(espacios, p))}</span><span>${esc(cuandoCorto(p))}</span></span>
             <span class="lado">${pillEstado(p.estado)}${marcas}</span></a>`;
         })
         .join("");
-      if (desdeCero) lista.innerHTML = html || `<div class="vacio">${buscar.value.trim() ? "No encontramos nada con eso." : "No hay eventos con estos filtros."}</div>`;
+      if (desdeCero) lista.innerHTML = html || `<div class="vacio">${buscar.value.trim() ? "No encontramos nada con eso." : "No hay nada con estos filtros."}</div>`;
       else lista.insertAdjacentHTML("beforeend", html);
       botonMas.classList.toggle("hidden", res.page >= res.totalPages);
     } catch (e) {
@@ -131,6 +135,7 @@ import AppLayout from "../../layouts/AppLayout.astro";
     });
     selEspacio.addEventListener("change", () => cargar(true));
     selPeriodo.addEventListener("change", () => cargar(true));
+    selClase.addEventListener("change", () => cargar(true));
     botonMas.addEventListener("click", () => {
       pagina++;
       cargar(false);

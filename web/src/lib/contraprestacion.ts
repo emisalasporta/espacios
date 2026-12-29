@@ -8,7 +8,7 @@ import { diasDe } from "./alertas";
 import { lugarDePrioridad } from "./catalogos";
 import { horarioEn } from "./mensajes";
 
-type Fechas = Pick<Pedido, "fecha_desde" | "fecha_hasta" | "hora_inicio" | "hora_fin" | "dias_semana" | "fechas" | "sin_fechas" | "usos">;
+type Fechas = Pick<Pedido, "fecha_desde" | "fecha_hasta" | "hora_inicio" | "hora_fin" | "dias_semana" | "fechas" | "sin_fechas" | "horarios" | "recesos" | "usos">;
 
 /** Horas que se usa un espacio en todo el evento (sin contar el armado). */
 export function horasDe(p: Fechas, espacio?: string): number {

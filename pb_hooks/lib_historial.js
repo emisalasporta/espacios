@@ -69,6 +69,8 @@ function enPalabras(app, nombre, v) {
   const M = require(`${__hooks}/lib_mensajes.js`);
   if (nombre === "fechas") return v.map((x) => `${M.dia(x.fecha)} de ${x.hora_inicio} a ${x.hora_fin}`).join(", ");
   if (nombre === "sin_fechas") return v.map(M.dia).join(", ");
+  if (nombre === "horarios") return v.map((x) => `${M.diasEnPalabras([x.dia])} de ${x.hora_inicio} a ${x.hora_fin}`).join(", ");
+  if (nombre === "recesos") return v.map((x) => (x.desde === x.hasta ? M.dia(x.desde) : `${M.dia(x.desde)} al ${M.dia(x.hasta)}`)).join(", ");
   if (nombre === "dias_semana") return M.diasEnPalabras(v);
   if (nombre === "usos") {
     const nombres = {};
@@ -107,7 +109,7 @@ function diferencias(app, r) {
     const nombre = campo.name;
     if (OCULTOS[nombre] || campo.hidden) continue;
     // Es el primero de `espacios`: no se anota dos veces.
-    if (nombre === "espacio" && r.collection().name === "esp_pedidos") continue;
+    if (nombre === "espacio" && (r.collection().name === "esp_pedidos" || r.collection().name === "esp_actividades")) continue;
     const a = valor(app, antes, campo);
     const d = valor(app, r, campo);
     if (iguales(a, d)) continue;
@@ -142,18 +144,19 @@ function resumen(app, accion, r, cambios, cuerpo) {
   switch (c) {
     case "esp_pedidos": {
       const num = codigoDe(r);
-      if (accion === "estado") return `Pasó el evento ${num} a «${ESTADOS[r.getString("estado")] || r.getString("estado")}»`;
+      const q = require(`${__hooks}/lib_pedidos.js`).comoSeDice(r.getString("clase"));
+      if (accion === "estado") return `Pasó ${q.el} ${num} a «${ESTADOS[r.getString("estado")] || r.getString("estado")}»`;
       if (accion === "editar" && cambios && cambios.avisado && r.getBool("avisado"))
-        return r.getString("estado") === "inviable" ? `Marcó que llamó por el evento ${num}` : `Marcó que avisó a la institución del evento ${num}`;
+        return r.getString("estado") === "inviable" ? `Marcó que llamó por ${q.el} ${num}` : `Marcó que avisó a la institución ${q.del} ${num}`;
       if (accion === "editar" && cambios) {
         const hizo = [];
         if (cambios.convenio_firmado && r.getBool("convenio_firmado")) hizo.push("comodato firmado");
         if (cambios.seguro_presentado && r.getBool("seguro_presentado")) hizo.push("seguro presentado");
         if (cambios.contra_entregada && r.getBool("contra_entregada")) hizo.push("contraprestación recibida");
         if (cambios.devolucion && r.getString("devolucion")) hizo.push(r.getString("devolucion") === "bien" ? "espacio devuelto en condiciones" : "espacio devuelto con daños");
-        if (hizo.length) return `Evento ${num}: ${hizo.join(", ")}`;
+        if (hizo.length) return `${r.getString("clase") === "actividad" ? "Actividad" : "Evento"} ${num}: ${hizo.join(", ")}`;
       }
-      return tres([`Cargó el evento ${num} (${nom})`, `Editó el evento ${num}`, `Borró el evento ${num} (${nom})`]);
+      return tres([`Cargó ${q.el} ${num} (${nom})`, `Editó ${q.el} ${num}`, `Borró ${q.el} ${num} (${nom})`]);
     }
     case "esp_tareas":
       if (accion === "editar" && r.getString("estado") === "hecha" && cambios && cambios.estado) return `Terminó la tarea «${nom}»`;

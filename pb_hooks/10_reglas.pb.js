@@ -69,6 +69,7 @@ onRecordDeleteRequest((e) => {
 onRecordDeleteRequest((e) => {
   const hay = e.app.findRecordsByFilter("esp_pedidos", "espacios.id ?= {:id}", "", 1, 0, { id: e.record.id });
   if (hay.length) throw new BadRequestError("El espacio tiene eventos cargados. Desactivalo en vez de borrarlo.");
+  require(`${__hooks}/lib_actividades.js`).soltarEspacio(e.app, e.record.id);
   e.next();
 }, "esp_espacios");
 
@@ -115,16 +116,35 @@ onRecordDeleteRequest((e) => {
 
 onRecordCreateRequest((e) => {
   const R = require(`${__hooks}/lib_reglas.js`);
+  const F = require(`${__hooks}/lib_actividades.js`);
+  e.record.set("pedido", "");
+  F.revisar(e.app, e.record, true);
   R.actividadDelResponsable(e.app, e.auth, e.record);
-  R.actividad(e.record);
   e.next();
 }, "esp_actividades");
 onRecordUpdateRequest((e) => {
   const R = require(`${__hooks}/lib_reglas.js`);
+  const F = require(`${__hooks}/lib_actividades.js`);
+  F.soloDesdeElPedido(e.app, e.record);
+  e.record.set("pedido", "");
+  F.revisar(e.app, e.record, false);
   R.actividadDelResponsable(e.app, e.auth, e.record);
-  R.actividad(e.record);
   e.next();
 }, "esp_actividades");
+onRecordDeleteRequest((e) => {
+  require(`${__hooks}/lib_actividades.js`).soloDesdeElPedido(e.app, e.record);
+  e.next();
+}, "esp_actividades");
+
+/**
+ * Una actividad que pidió una institución aparece sola en Actividades fijas al
+ * aprobarse. Va en la misma operación que el cambio del pedido: o se guardan
+ * los dos o ninguno.
+ */
+onRecordUpdate((e) => {
+  e.next();
+  require(`${__hooks}/lib_actividades.js`).acompanar(e.app, e.record);
+}, "esp_pedidos");
 
 onRecordCreateRequest((e) => {
   require(`${__hooks}/lib_reglas.js`).bloqueo(e.record);

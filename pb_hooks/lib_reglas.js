@@ -1,23 +1,12 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-/** Controles de coherencia para actividades fijas, bloqueos y configuración. */
+/** Controles de coherencia para bloqueos, configuración y permisos (las actividades fijas, en lib_actividades.js). */
 
 const A = require(`${__hooks}/lib_agenda.js`);
 const L = require(`${__hooks}/lib_listas.js`);
 
 function falla(errores) {
   if (errores.length) throw new BadRequestError(errores.join(" "));
-}
-
-function actividad(r) {
-  const err = [];
-  if (A.minutos(r.getString("hora_fin")) <= A.minutos(r.getString("hora_inicio")))
-    err.push("La hora de fin tiene que ser después de la de inicio.");
-  if (!r.getStringSlice("dias").length) err.push("Elegí al menos un día de la semana.");
-  const d = r.getString("desde");
-  const h = r.getString("hasta");
-  if (d && h && h < d) err.push("La fecha de fin tiene que ser igual o posterior a la de inicio.");
-  falla(err);
 }
 
 function bloqueo(r) {
@@ -145,14 +134,15 @@ function actividadDelResponsable(app, auth, r) {
     rol = "";
   }
   if (rol !== "responsable") return;
-  let esp = null;
-  try {
-    esp = app.findRecordById("esp_espacios", r.getString("espacio"));
-  } catch (_) {
-    esp = null;
-  }
-  if (!esp || esp.getStringSlice("responsables").indexOf(auth.id) < 0)
-    throw new ForbiddenError("Solo podés cargar actividades en los espacios a tu cargo.");
+  const ids = r.getStringSlice("espacios").concat([r.getString("espacio")]).filter((x) => x);
+  const mio = (id) => {
+    try {
+      return app.findRecordById("esp_espacios", id).getStringSlice("responsables").indexOf(auth.id) >= 0;
+    } catch (_) {
+      return false;
+    }
+  };
+  if (!ids.length || !ids.every(mio)) throw new ForbiddenError("Solo podés cargar actividades en los espacios a tu cargo.");
 }
 
-module.exports = { actividad, actividadDelResponsable, bloqueo, config, necesidad };
+module.exports = { actividadDelResponsable, bloqueo, config, necesidad };

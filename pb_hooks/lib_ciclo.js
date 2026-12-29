@@ -29,7 +29,7 @@ function avanzar(app, ahora) {
       const H = require(`${__hooks}/lib_historial.js`);
       H.guardar(app, {
         quien_nombre: "Automático", accion: "estado", seccion: "Pedidos", registro: r.id, pedido: r.id,
-        resumen: `El evento ${P.codigoCorto(r.getInt("numero"))} pasó a «${P.NOMBRE_ESTADO[real]}»`,
+        resumen: `${P.claseDe(r) === "actividad" ? "La actividad" : "El evento"} ${P.codigoCorto(r.getInt("numero"))} pasó a «${P.NOMBRE_ESTADO[real]}»`,
         cambios: { estado: { antes: P.NOMBRE_ESTADO[de], despues: P.NOMBRE_ESTADO[real] } },
       });
     } catch (err) {
