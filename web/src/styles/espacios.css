@@ -1219,6 +1219,10 @@ details[open] > summary {
 .dia-suelto .form-grid {
   margin: 0;
 }
+/* El primer día queda en las mismas columnas que los que se agregan. */
+[data-cuando]:has([value="sueltos"]:checked) > .formas + .form-grid {
+  padding-right: 40px;
+}
 .dia-suelto [data-quitar-suelto] {
   position: absolute;
   right: 0;
@@ -1271,8 +1275,14 @@ details[open] > summary {
   gap: var(--esp-2);
   margin-bottom: 6px;
 }
+.uso-cab b {
+  font-size: var(--txt-base);
+  font-weight: 600;
+}
 .uso .chk {
   margin: 0;
+  flex: none;
+  white-space: nowrap;
 }
 .uso .form-grid {
   margin-top: var(--esp-2);

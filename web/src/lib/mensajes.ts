@@ -3,7 +3,7 @@
  * arma el servidor (pb_hooks/lib_mensajes.js): son los mismos del correo
  * automático. Funciones puras: se prueban sin pantalla.
  */
-import type { Actividad, ItemAgenda, Pedido } from "./pocketbase";
+import type { Actividad, ItemAgenda, Pedido, UsoEspacio } from "./pocketbase";
 
 /** "2026-08-18" → "martes 18/08" */
 export function diaCorto(dia: string): string {
@@ -77,13 +77,14 @@ export function detalleEspacios(p: Pick<Pedido, "usos">, nombre: (id: string) =>
 }
 
 /** El mismo evento, el mismo día y a la misma hora en varios espacios es una sola línea. */
-export function juntarEspacios(items: ItemAgenda[]): { i: ItemAgenda; lugares: string[] }[] {
-  const salida = new Map<string, { i: ItemAgenda; lugares: string[] }>();
+export function juntarEspacios(items: ItemAgenda[]): { i: ItemAgenda; lugares: string[]; usos: UsoEspacio[] }[] {
+  const salida = new Map<string, { i: ItemAgenda; lugares: string[]; usos: UsoEspacio[] }>();
   for (const i of items) {
     const clave = [i.tipo, i.id, i.fecha, i.desde, i.hasta].join("|");
-    const ya = salida.get(clave);
-    if (ya) ya.lugares.push(i.espacio);
-    else salida.set(clave, { i, lugares: [i.espacio] });
+    const ya = salida.get(clave) ?? { i, lugares: [], usos: [] };
+    ya.lugares.push(i.espacio);
+    if (i.que) ya.usos.push({ espacio: i.espacio, que: i.que });
+    salida.set(clave, ya);
   }
   return [...salida.values()];
 }
